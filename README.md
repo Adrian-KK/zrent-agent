@@ -1,2 +1,30 @@
-# zrent-agent
-Privacy-preserving rental income pre-checks with Concordium zero-knowledge proofs.
+# ZRent Agent
+
+ZRent Agent 是为 Concordium Trusted Agents Hackathon 开发的租房收入隐私预检项目。我们的灵感来自 Zillow 的租房申请流程。租客在提交完整申请前，可以用钱包证明自己满足某套房源的收入门槛。物业方验证达标证明，无需接收租客的具体收入、工资单或银行流水。
+
+## 我们要实现的流程
+
+1. 模拟签发方在 Concordium 测试网上签发收入凭证，租客将凭证存入钱包。
+2. 租客选择一套模拟房源，Agent 根据房源规则发起收入门槛核验。
+3. 租客在钱包中确认请求，钱包用凭证生成零知识范围证明。
+4. 验证端核验签发方、凭证状态和门槛，显示达标或待复核。租客可以通过人工渠道补充材料。
+
+## 测试网已验证的结果
+
+用 Concordium 官方测试工具验证了同一张模拟月收入为 6,000 美元的凭证。
+
+| 测试项 | 实测结果 |
+| --- | --- |
+| 模拟收入凭证 | 钱包收到凭证，链上登记成功 |
+| 5,400 美元门槛 | 验证结果为 Proof OK，证明详情没有显示具体收入 |
+| 6,900 美元门槛 | 钱包提示条件不满足，无法生成达标证明 |
+
+[凭证登记交易](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=187f8b1e4cab4089b8f0a14e48adc9314aa563cf61297deffa18c69ba1a19b5c)
+
+## 接下来做什么
+
+- 用两张模拟房源卡展示两种收入门槛，接入钱包授权。
+- 接入 Agent 请求和后端验核，区分达标、待复核和技术错误。
+- 补充启动与复现步骤，留存最终 Demo 对应的链上记录，录制演示视频。
+
+团队开发期间使用中文文档，比赛提交前更新为英文。
