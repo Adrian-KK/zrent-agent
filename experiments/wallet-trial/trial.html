@@ -56,7 +56,11 @@ async function loadCatalog() {
     const { community, currency, rooms, parkingZones } = catalog;
     el('community').textContent = `${community.name} · ${community.setting}（模拟房源与停车规则）`;
     for (const room of rooms) {
-      const label = `${room.name}（${room.id}，${currency} ${room.monthlyRent}/月）`;
+      const location = room.unitNumber
+        ? `${room.buildingId} 栋 · ${room.unitNumber} 室 · ${room.floor} 楼`
+        : `${room.buildingId} 栋`;
+      const levels = room.levels ? ` · ${room.levels} 层` : '';
+      const label = `${room.name} · ${location}${levels} · ${room.areaSqM} m² · 朝${room.orientation} · ${currency} ${room.monthlyRent}/月`;
       el('room').add(new Option(label, room.id, false, room.id === 'B02'));
     }
     for (const zone of parkingZones) {
