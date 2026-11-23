@@ -1,0 +1,49 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>ZRent 测试网联调</title>
+<style>body{max-width:850px;margin:3rem auto;padding:0 1rem;font:17px/1.6 system-ui;color:#242722}button,select{font:inherit;padding:.35rem .7rem;margin:.25rem}section{padding:.85rem 0;border-bottom:1px solid #ccc}pre{white-space:pre-wrap;font:14px/1.5 monospace}output{display:block;margin:1em 0;font-weight:bold}</style>
+<h1>ZRent 测试网联调</h1>
+<p>使用已签发的模拟 Income 和 Residence 凭证。物业确认在本机模拟。评价只保存在本机。</p>
+<section><strong>1　房源收入预检</strong> <select id="room"><option>A02</option><option selected>B02</option><option>C03</option><option>D04</option></select>
+<button id="rent">验证房源收入门槛</button></section>
+<section><strong>2　模拟物业</strong> <button id="move">确认 B02 租约已生效并已入住</button></section>
+<section><strong>3　分区停车</strong> <select id="zone"><option>A</option><option selected>B</option><option>C</option><option>D</option></select>
+<button id="parking">验证停车资格</button></section>
+<section><strong>4　本社区评价</strong> <p>测试正文：模拟住户体验：公共区域照明充足。</p>
+<button id="review">验证在住并发布本地测试评价</button></section>
+<output id="feedback" aria-live="polite"></output><pre id="state"></pre>
+<script>
+const el = id => document.getElementById(id);
+async function send(path, data) {
+  const res = await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(data,(_,v)=>typeof v==='bigint'?Number(v):v)});
+  const result = await res.json();
+  if(!res.ok) throw new Error(result.error || '请求失败');
+  return result;
+}
+async function sync(){el('state').textContent=JSON.stringify(await (await fetch('/state')).json(),null,2)}
+async function run(action,target){
+  for(const button of document.querySelectorAll('button')) button.disabled=true;
+  try{
+    if(action==='move') await send('/move',{});
+    else {
+      const data=await send('/start',{action,target});
+      const wallet=window.concordium;
+      if(!wallet) throw new Error('未检测到 Concordium 浏览器钱包');
+      el('feedback').textContent='等待钱包连接及证明确认';
+      await wallet.connect();
+      const s=data.statement;
+      if(s.type==='AttributeInRange'){s.lower=BigInt(s.lower);s.upper=BigInt(s.upper)}
+      const statements=[{idQualifier:{type:'sci',issuers:[{index:BigInt(data.registry),subindex:0n}]},statement:[s]}];
+      const proof=await wallet.requestVerifiablePresentation(data.challenge,statements);
+      const raw=typeof proof==='string'?JSON.parse(proof):proof;
+      await send('/finish',{challenge:data.challenge,proof:raw});
+    }
+    el('feedback').textContent=action==='move'?'模拟物业已确认入住':'本次测试网验证通过';
+  }catch(e){el('feedback').textContent='本次未通过：'+(e.message||String(e))}
+  finally{await sync(); for(const button of document.querySelectorAll('button')) button.disabled=false}
+}
+el('rent').onclick=()=>run('rent',el('room').value);
+el('move').onclick=()=>run('move');
+el('parking').onclick=()=>run('parking',el('zone').value);
+el('review').onclick=()=>run('review','示范社区');
+sync();
+</script></html>
