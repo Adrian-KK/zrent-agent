@@ -1,0 +1,15 @@
+{
+  "currency": "USD",
+  "rooms": [
+    {
+      "id": "B02",
+      "monthlyRent": 1800,
+      "minimumMonthlyIncome": 5400
+    },
+    {
+      "id": "C03",
+      "monthlyRent": 2300,
+      "minimumMonthlyIncome": 6900
+    }
+  ]
+}
