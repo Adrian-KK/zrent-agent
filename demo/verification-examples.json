@@ -1,0 +1,32 @@
+{
+  "b02": {
+    "startRequest": {
+      "roomId": "B02"
+    },
+    "startResponse": {
+      "requestId": "example-b02",
+      "verificationUrl": "/verify/example-b02",
+      "status": "pending"
+    },
+    "resultResponse": {
+      "requestId": "example-b02",
+      "roomId": "B02",
+      "status": "verified"
+    }
+  },
+  "c03": {
+    "startRequest": {
+      "roomId": "C03"
+    },
+    "startResponse": {
+      "requestId": "example-c03",
+      "verificationUrl": "/verify/example-c03",
+      "status": "pending"
+    },
+    "resultResponse": {
+      "requestId": "example-c03",
+      "roomId": "C03",
+      "status": "proof_not_obtained"
+    }
+  }
+}
