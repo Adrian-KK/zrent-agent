@@ -10,9 +10,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 ORIGIN = "http://127.0.0.1:8773"
-ROOMS = {"A02": 4500, "B02": 5400, "C03": 6900, "D04": 8400}
-ZONES = {z: [f"{z}{i:02}" for i in range(1, 5)] for z in "ABCD"}
-COMMUNITY = sum(ZONES.values(), [])
+CATALOG = json.loads((ROOT.parents[1] / "demo" / "rooms.json").read_text(encoding="utf-8"))
+ROOMS = {room["id"]: room["minimumMonthlyIncome"] for room in CATALOG["rooms"]}
+ZONES = {zone["id"]: zone["eligibleBuildingIds"] for zone in CATALOG["parkingZones"]}
+COMMUNITY = [building for buildings in ZONES.values() for building in buildings]
 REVIEW_TEXT = "模拟住户体验：公共区域照明充足。"
 INCOME, RESIDENCE = 13117, 13130
 
@@ -23,7 +24,7 @@ def policy(action, target):
     if action == "parking" and target in ZONES:
         return RESIDENCE, "Residence", dict(type="AttributeInSet",
             attributeTag="buildingId", set=ZONES[target])
-    if action == "review" and target == "示范社区":
+    if action == "review" and target in ("示范社区", CATALOG["community"]["id"]):
         return RESIDENCE, "Residence", dict(type="AttributeInSet",
             attributeTag="buildingId", set=COMMUNITY)
     raise ValueError("未知业务或目标")
@@ -93,6 +94,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.reply(200, (ROOT / "trial.html").read_bytes(), "text/html")
+        elif self.path == "/catalog":
+            self.reply(200, CATALOG)
         elif self.path == "/state":
             self.reply(200, trial.state())
         else:

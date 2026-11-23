@@ -1,15 +1,45 @@
 {
+  "community": {
+    "id": "zrent-harbor",
+    "name": "ZRent 河畔社区",
+    "setting": "Battery Park City, New York",
+    "simulation": true
+  },
   "currency": "USD",
   "rooms": [
     {
+      "id": "A02",
+      "name": "林荫公寓 · 一居室",
+      "zoneId": "A",
+      "monthlyRent": 1500,
+      "minimumMonthlyIncome": 4500
+    },
+    {
       "id": "B02",
+      "name": "河畔公寓 · 两居室",
+      "zoneId": "B",
       "monthlyRent": 1800,
       "minimumMonthlyIncome": 5400
     },
     {
       "id": "C03",
+      "name": "花园公寓 · 大平层",
+      "zoneId": "C",
       "monthlyRent": 2300,
       "minimumMonthlyIncome": 6900
+    },
+    {
+      "id": "D04",
+      "name": "观景公寓 · 顶层复式",
+      "zoneId": "D",
+      "monthlyRent": 2800,
+      "minimumMonthlyIncome": 8400
     }
+  ],
+  "parkingZones": [
+    { "id": "A", "name": "林荫停车区", "eligibleBuildingIds": ["A01", "A02", "A03", "A04"] },
+    { "id": "B", "name": "河畔停车区", "eligibleBuildingIds": ["B01", "B02", "B03", "B04"] },
+    { "id": "C", "name": "花园停车区", "eligibleBuildingIds": ["C01", "C02", "C03", "C04"] },
+    { "id": "D", "name": "观景停车区", "eligibleBuildingIds": ["D01", "D02", "D03", "D04"] }
   ]
 }
