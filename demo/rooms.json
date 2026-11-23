@@ -14,11 +14,11 @@
       "name": "林荫公寓 · 开间",
       "layout": "开间",
       "zoneId": "A",
-      "areaSqM": 35,
+      "areaSqM": 43,
       "floor": 3,
       "orientation": "北",
-      "monthlyRent": 1150,
-      "minimumMonthlyIncome": 3500
+      "monthlyRent": 3850,
+      "minimumMonthlyIncome": 11550
     },
     {
       "id": "A01-3B",
@@ -27,11 +27,11 @@
       "name": "林荫公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "A",
-      "areaSqM": 46,
+      "areaSqM": 60,
       "floor": 3,
       "orientation": "西",
-      "monthlyRent": 1250,
-      "minimumMonthlyIncome": 3800
+      "monthlyRent": 4900,
+      "minimumMonthlyIncome": 14700
     },
     {
       "id": "A02",
@@ -40,11 +40,11 @@
       "name": "林荫公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "A",
-      "areaSqM": 57,
+      "areaSqM": 72,
       "floor": 4,
       "orientation": "东南",
-      "monthlyRent": 1500,
-      "minimumMonthlyIncome": 4500
+      "monthlyRent": 5380,
+      "minimumMonthlyIncome": 16140
     },
     {
       "id": "A02-4B",
@@ -53,11 +53,11 @@
       "name": "林荫公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "A",
-      "areaSqM": 51,
+      "areaSqM": 62,
       "floor": 4,
       "orientation": "北",
-      "monthlyRent": 1400,
-      "minimumMonthlyIncome": 4200
+      "monthlyRent": 4880,
+      "minimumMonthlyIncome": 14640
     },
     {
       "id": "A03-7A",
@@ -66,11 +66,11 @@
       "name": "林荫公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "A",
-      "areaSqM": 72,
+      "areaSqM": 87,
       "floor": 7,
       "orientation": "西南",
-      "monthlyRent": 1780,
-      "minimumMonthlyIncome": 5400
+      "monthlyRent": 6950,
+      "minimumMonthlyIncome": 20850
     },
     {
       "id": "A03-2B",
@@ -79,11 +79,11 @@
       "name": "林荫公寓 · 开间",
       "layout": "开间",
       "zoneId": "A",
-      "areaSqM": 39,
+      "areaSqM": 48,
       "floor": 2,
       "orientation": "东",
-      "monthlyRent": 1200,
-      "minimumMonthlyIncome": 3600
+      "monthlyRent": 4090,
+      "minimumMonthlyIncome": 12270
     },
     {
       "id": "A04-11A",
@@ -92,11 +92,11 @@
       "name": "林荫公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "A",
-      "areaSqM": 84,
+      "areaSqM": 101,
       "floor": 11,
       "orientation": "南",
-      "monthlyRent": 2160,
-      "minimumMonthlyIncome": 6500
+      "monthlyRent": 7540,
+      "minimumMonthlyIncome": 22620
     },
     {
       "id": "A04-6B",
@@ -105,11 +105,11 @@
       "name": "林荫公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "A",
-      "areaSqM": 61,
+      "areaSqM": 68,
       "floor": 6,
       "orientation": "东",
-      "monthlyRent": 1590,
-      "minimumMonthlyIncome": 4800
+      "monthlyRent": 5190,
+      "minimumMonthlyIncome": 15570
     },
     {
       "id": "B01-2A",
@@ -118,11 +118,11 @@
       "name": "河畔公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "B",
-      "areaSqM": 44,
+      "areaSqM": 57,
       "floor": 2,
       "orientation": "北",
-      "monthlyRent": 1320,
-      "minimumMonthlyIncome": 4000
+      "monthlyRent": 4780,
+      "minimumMonthlyIncome": 14340
     },
     {
       "id": "B01-5B",
@@ -131,11 +131,11 @@
       "name": "河畔公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "B",
-      "areaSqM": 69,
+      "areaSqM": 83,
       "floor": 5,
       "orientation": "西",
-      "monthlyRent": 1720,
-      "minimumMonthlyIncome": 5200
+      "monthlyRent": 6760,
+      "minimumMonthlyIncome": 20280
     },
     {
       "id": "B02",
@@ -144,11 +144,11 @@
       "name": "河畔公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "B",
-      "areaSqM": 76,
+      "areaSqM": 86,
       "floor": 6,
       "orientation": "西南",
-      "monthlyRent": 1800,
-      "minimumMonthlyIncome": 5400
+      "monthlyRent": 6900,
+      "minimumMonthlyIncome": 20700
     },
     {
       "id": "B02-6B",
@@ -157,11 +157,11 @@
       "name": "河畔公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "B",
-      "areaSqM": 55,
+      "areaSqM": 64,
       "floor": 6,
       "orientation": "东北",
-      "monthlyRent": 1510,
-      "minimumMonthlyIncome": 4600
+      "monthlyRent": 5040,
+      "minimumMonthlyIncome": 15120
     },
     {
       "id": "B03-12A",
@@ -170,11 +170,11 @@
       "name": "河畔公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "B",
-      "areaSqM": 88,
+      "areaSqM": 105,
       "floor": 12,
       "orientation": "西",
-      "monthlyRent": 2200,
-      "minimumMonthlyIncome": 6600
+      "monthlyRent": 7650,
+      "minimumMonthlyIncome": 22950
     },
     {
       "id": "B03-12B",
@@ -183,11 +183,11 @@
       "name": "河畔公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "B",
-      "areaSqM": 78,
+      "areaSqM": 92,
       "floor": 12,
       "orientation": "东",
-      "monthlyRent": 1900,
-      "minimumMonthlyIncome": 5700
+      "monthlyRent": 7180,
+      "minimumMonthlyIncome": 21540
     },
     {
       "id": "B04-15A",
@@ -196,11 +196,11 @@
       "name": "河畔公寓 · 三居室",
       "layout": "三居室",
       "zoneId": "B",
-      "areaSqM": 110,
+      "areaSqM": 128,
       "floor": 15,
       "orientation": "西南",
-      "monthlyRent": 2640,
-      "minimumMonthlyIncome": 8000
+      "monthlyRent": 9850,
+      "minimumMonthlyIncome": 29550
     },
     {
       "id": "B04-4B",
@@ -209,11 +209,11 @@
       "name": "河畔公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "B",
-      "areaSqM": 50,
+      "areaSqM": 65,
       "floor": 4,
       "orientation": "东南",
-      "monthlyRent": 1460,
-      "minimumMonthlyIncome": 4400
+      "monthlyRent": 5100,
+      "minimumMonthlyIncome": 15300
     },
     {
       "id": "C01-3A",
@@ -222,11 +222,11 @@
       "name": "花园公寓 · 开间",
       "layout": "开间",
       "zoneId": "C",
-      "areaSqM": 41,
+      "areaSqM": 51,
       "floor": 3,
       "orientation": "东",
-      "monthlyRent": 1290,
-      "minimumMonthlyIncome": 3900
+      "monthlyRent": 4300,
+      "minimumMonthlyIncome": 12900
     },
     {
       "id": "C01-3B",
@@ -235,11 +235,11 @@
       "name": "花园公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "C",
-      "areaSqM": 59,
+      "areaSqM": 75,
       "floor": 3,
       "orientation": "南",
-      "monthlyRent": 1550,
-      "minimumMonthlyIncome": 4700
+      "monthlyRent": 5490,
+      "minimumMonthlyIncome": 16470
     },
     {
       "id": "C02-6A",
@@ -248,11 +248,11 @@
       "name": "花园公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "C",
-      "areaSqM": 80,
+      "areaSqM": 94,
       "floor": 6,
       "orientation": "东南",
-      "monthlyRent": 1960,
-      "minimumMonthlyIncome": 5900
+      "monthlyRent": 7220,
+      "minimumMonthlyIncome": 21660
     },
     {
       "id": "C02-9B",
@@ -261,11 +261,11 @@
       "name": "花园公寓 · 大平层",
       "layout": "大平层",
       "zoneId": "C",
-      "areaSqM": 121,
+      "areaSqM": 165,
       "floor": 9,
       "orientation": "南",
-      "monthlyRent": 2860,
-      "minimumMonthlyIncome": 8600
+      "monthlyRent": 13300,
+      "minimumMonthlyIncome": 39900
     },
     {
       "id": "C03",
@@ -274,11 +274,11 @@
       "name": "花园公寓 · 大平层",
       "layout": "大平层",
       "zoneId": "C",
-      "areaSqM": 108,
+      "areaSqM": 145,
       "floor": 8,
       "orientation": "西南",
-      "monthlyRent": 2300,
-      "minimumMonthlyIncome": 6900
+      "monthlyRent": 11200,
+      "minimumMonthlyIncome": 33600
     },
     {
       "id": "C03-8B",
@@ -287,11 +287,11 @@
       "name": "花园公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "C",
-      "areaSqM": 82,
+      "areaSqM": 88,
       "floor": 8,
       "orientation": "东北",
-      "monthlyRent": 1890,
-      "minimumMonthlyIncome": 5700
+      "monthlyRent": 6880,
+      "minimumMonthlyIncome": 20640
     },
     {
       "id": "C04-16A",
@@ -300,11 +300,11 @@
       "name": "花园公寓 · 大平层",
       "layout": "大平层",
       "zoneId": "C",
-      "areaSqM": 143,
+      "areaSqM": 236,
       "floor": 16,
       "orientation": "东南",
-      "monthlyRent": 3400,
-      "minimumMonthlyIncome": 10200
+      "monthlyRent": 21500,
+      "minimumMonthlyIncome": 64500
     },
     {
       "id": "C04-5B",
@@ -313,11 +313,11 @@
       "name": "花园公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "C",
-      "areaSqM": 58,
+      "areaSqM": 70,
       "floor": 5,
       "orientation": "西",
-      "monthlyRent": 1530,
-      "minimumMonthlyIncome": 4600
+      "monthlyRent": 5260,
+      "minimumMonthlyIncome": 15780
     },
     {
       "id": "D01-4A",
@@ -326,11 +326,11 @@
       "name": "观景公寓 · 开间",
       "layout": "开间",
       "zoneId": "D",
-      "areaSqM": 37,
+      "areaSqM": 46,
       "floor": 4,
       "orientation": "北",
-      "monthlyRent": 1280,
-      "minimumMonthlyIncome": 3900
+      "monthlyRent": 3980,
+      "minimumMonthlyIncome": 11940
     },
     {
       "id": "D01-10B",
@@ -339,11 +339,11 @@
       "name": "观景公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "D",
-      "areaSqM": 82,
+      "areaSqM": 99,
       "floor": 10,
       "orientation": "东南",
-      "monthlyRent": 2050,
-      "minimumMonthlyIncome": 6200
+      "monthlyRent": 7460,
+      "minimumMonthlyIncome": 22380
     },
     {
       "id": "D02-6A",
@@ -352,11 +352,11 @@
       "name": "观景公寓 · 一居室",
       "layout": "一居室",
       "zoneId": "D",
-      "areaSqM": 56,
+      "areaSqM": 69,
       "floor": 6,
       "orientation": "东",
-      "monthlyRent": 1550,
-      "minimumMonthlyIncome": 4700
+      "monthlyRent": 5220,
+      "minimumMonthlyIncome": 15660
     },
     {
       "id": "D02-14B",
@@ -365,11 +365,11 @@
       "name": "观景公寓 · 大平层",
       "layout": "大平层",
       "zoneId": "D",
-      "areaSqM": 137,
+      "areaSqM": 196,
       "floor": 14,
       "orientation": "西南",
-      "monthlyRent": 3150,
-      "minimumMonthlyIncome": 9500
+      "monthlyRent": 18200,
+      "minimumMonthlyIncome": 54600
     },
     {
       "id": "D03-10A",
@@ -378,12 +378,12 @@
       "name": "观景公寓 · 顶层复式",
       "layout": "顶层复式",
       "zoneId": "D",
-      "areaSqM": 78,
+      "areaSqM": 170,
       "floor": 10,
       "levels": 2,
       "orientation": "东北",
-      "monthlyRent": 2150,
-      "minimumMonthlyIncome": 6500
+      "monthlyRent": 14500,
+      "minimumMonthlyIncome": 43500
     },
     {
       "id": "D03-10B",
@@ -392,11 +392,11 @@
       "name": "观景公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "D",
-      "areaSqM": 76,
+      "areaSqM": 93,
       "floor": 10,
       "orientation": "南",
-      "monthlyRent": 1940,
-      "minimumMonthlyIncome": 5800
+      "monthlyRent": 7280,
+      "minimumMonthlyIncome": 21840
     },
     {
       "id": "D04",
@@ -405,12 +405,12 @@
       "name": "观景公寓 · 顶层复式",
       "layout": "顶层复式",
       "zoneId": "D",
-      "areaSqM": 119,
+      "areaSqM": 215,
       "floor": 17,
       "levels": 2,
       "orientation": "西南",
-      "monthlyRent": 2800,
-      "minimumMonthlyIncome": 8400
+      "monthlyRent": 23500,
+      "minimumMonthlyIncome": 70500
     },
     {
       "id": "D04-8B",
@@ -419,11 +419,11 @@
       "name": "观景公寓 · 两居室",
       "layout": "两居室",
       "zoneId": "D",
-      "areaSqM": 80,
+      "areaSqM": 90,
       "floor": 8,
       "orientation": "西",
-      "monthlyRent": 1860,
-      "minimumMonthlyIncome": 5600
+      "monthlyRent": 7060,
+      "minimumMonthlyIncome": 21180
     },
     {
       "id": "E01",
@@ -431,11 +431,11 @@
       "name": "南庭别墅",
       "layout": "独栋别墅",
       "zoneId": "E",
-      "areaSqM": 189,
+      "areaSqM": 220,
       "levels": 3,
       "orientation": "南",
-      "monthlyRent": 3650,
-      "minimumMonthlyIncome": 11000
+      "monthlyRent": 15650,
+      "minimumMonthlyIncome": 46950
     },
     {
       "id": "E02",
@@ -443,11 +443,11 @@
       "name": "晨光别墅",
       "layout": "独栋别墅",
       "zoneId": "E",
-      "areaSqM": 221,
+      "areaSqM": 310,
       "levels": 4,
       "orientation": "东南",
-      "monthlyRent": 4300,
-      "minimumMonthlyIncome": 12900
+      "monthlyRent": 23000,
+      "minimumMonthlyIncome": 69000
     }
   ],
   "parkingZones": [
