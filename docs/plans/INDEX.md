@@ -7,6 +7,12 @@
 | [phase01-progressive-rental-flow.md](phase01-progressive-rental-flow.md) | 01 | 同一版本递进实现收入预检、物业入住、居住凭证、停车与评价的业务与状态基线 | 已规划，正式应用待实现；已有实验可复用 |
 | [phase02-opencode-dedicated-agent.md](phase02-opencode-dedicated-agent.md) | 02 | 2026-11-27 建议执行基线：基于 OpenCode 源码轻改装的专用 Agent 工作包（C1–C5）、首批接口契约、分工排期（11/27–12/9）与超时退出规则 | 已规划，待启动验证与实现；文档更新不等于功能完成 |
 
+## 讨论稿
+
+| 文件名 | 范围 | 状态 |
+| --- | --- | --- |
+| [phase03-zrent-agent-framework-draft.md](phase03-zrent-agent-framework-draft.md) | OpenAI、主 Agent、只读预约子 Agent、14 个 Tool、10 个 Skill、设施预约与隐私入场 | 待团队确认及联调 |
+
 ## 归档方案
 
 暂无。完成的方案原名移入 [../archive/](../archive/)，归档只读。
