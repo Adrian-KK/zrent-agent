@@ -9,7 +9,7 @@
 > - **[第一阶段开发入口](#第一阶段开发入口)**：四组任务、代码目录、测试记录和交付时间；
 > - **[AI 专用架构蓝图（AGENTS.md）](AGENTS.md)**：面向编程 AI Agent 的单文件结构化技术规范（现状真值、安全/隐私硬约束、数据模型、REST 契约、OpenCode 改造规范与测试网验收基准，各类 AI 工具可自动加载）；
 > - **[最新执行方案（Phase 02 · 2026-11-27）](docs/plans/phase02-opencode-dedicated-agent.md)**：OpenCode 专用化工作包（C1–C5）、功能取舍、首批 REST 接口契约、分工排期、超时退出规则与三分钟视频脚本；
-> - **[社区设施预约与隐私入场（新增规划）](docs/plans/phase03-zrent-agent-framework-draft.md#设施预约与入场)** 说明六类设施的预约规则、聊天改约、ZK 住户资格和现场扫码核验。
+> - **[ZRent 从找房到入场的流程图](docs/plans/phase03-zrent-agent-framework-draft.md#从找房到入场的流程草图)** 查看各步骤的界面、负责人、Tool 和 Skill，以及社区设施预约和隐私入场规划。
 > - **[项目蓝图](PROJECT_BLUEPRINT.md)**：范围、架构摘要、更新日志与待办清单（B01–B07）；
 > - **[业务递进方案（Phase 01）](docs/plans/phase01-progressive-rental-flow.md)**：完整租住状态机与业务对象约束；
 > - **[方案索引](docs/plans/INDEX.md)**：活跃与归档方案总览。  
