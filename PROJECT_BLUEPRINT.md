@@ -103,6 +103,10 @@ python -B experiments/wallet-trial/trial.py
 
 ## 六、更新日志
 
+### 2026-11-28
+
+- 整理 [第一版 Agent 框架草稿](docs/plans/phase03-zrent-agent-framework-draft.md) 供团队讨论，记录 OpenAI 选型、只读预约子 Agent、14 个 Tool、10 个 Skill，以及设施预约和隐私入场规则。
+
 ### 2026-11-27
 
 - 新增 [Phase 02 ZRent 专用 Agent 改造与实施方案](docs/plans/phase02-opencode-dedicated-agent.md)，确立基于 OpenCode 源码轻改装（C1–C5）的专用 Agent 执行基线、首批 REST 接口契约、A–E 分工与 11 月 27 日 – 12 月 9 日冲刺排期。
