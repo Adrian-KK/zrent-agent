@@ -2,6 +2,23 @@
 
 **2026-11-28 · 供团队讨论。** 本草稿汇总已确认的聊天流程、设施规则和接口职责。组件接入与全链路效果待实现和联调。
 
+## 从找房到入场的流程草图
+
+![ZRent 从找房到扫码入场的流程图，包含每一步的界面、负责角色、Skill 和 Tool](../assets/zrent-user-workflow.png)
+
+| 步骤 | 用户看到的页面或卡片 | 谁负责、用哪个 Skill | 调用的 Tool |
+| --- | --- | --- | --- |
+| 1 找房 | 聊天筛选选项、候选卡、房源详情卡。详情卡显示收入门槛。 | 主 Agent · `room_search` | `search_rooms`、`get_room` |
+| 2 收入预检 | 写明门槛的确认卡、钱包授权、原卡片显示核验结果。 | 主 Agent · `income_precheck` | `create_income_check_draft`、`get_request_status` |
+| 3 物业确认入住 | 物业待办和租约确认页。 | 物业核对租约，后端确认入住并触发居住凭证签发。 | 物业页面调用后端接口。 |
+| 4 居住凭证可用 | 欢迎卡随签发进度更新。凭证可用后展示停车、评价、预约三个入口。 | 主 Agent · `resident_onboarding` | `get_residency_status` |
+| 5A 本区停车 | 本区停车资格核验卡，钱包完成后在原卡显示结果。 | 主 Agent · `parking_application` | `create_parking_request`、`get_request_status` |
+| 5B 匿名评价 | 正文预览卡、钱包授权、署名为「已验证住户」的公开评价。 | 主 Agent · `resident_reviews` | `create_review_draft`、`list_public_reviews`、`get_request_status` |
+| 5C 设施预约 | 设施规则、可选时段和余位。例如健身房某时段显示「已约 12/15，剩余 3 位」。选好后出现确认卡。 | 主 Agent · `facility_booking`。预约子 Agent · `facility_availability`。后端核验资格后写入预约。 | `list_facilities`、`find_facility_slots`、`create_facility_booking_request` |
+| 6 管理预约 | 原预约卡、取消确认或改约时的前后时段对照。 | 主 Agent · `manage_facility_booking` | `list_my_requests`、`get_request_status`、`find_facility_slots`、`cancel_facility_booking`、`reschedule_facility_booking` |
+| 7 现场入场 | 住户从原预约卡启动扫码。现场查看场地、时段和放行结果。 | 主 Agent 用 `manage_facility_booking` 找回卡片。住户和后端完成现场核验。 | `list_my_requests`、`get_request_status` |
+| 通用跟进 | 跨对话找回原申请，展示最新状态和钱包异常时可做的下一步。 | 主 Agent · `request_follow_up`、`wallet_verification_guidance` | `list_my_requests`、`get_request_status` |
+
 ## 运行架构
 
 | 组件 | 职责 |
@@ -29,6 +46,14 @@ flowchart LR
     R -->|"从预约卡扫码"| G["现场入场核验"]
     G --> B
 ```
+
+### 预约子 Agent 的作用
+
+**预约子 Agent 专门负责查日历和整理候选时段。** 主 Agent 通过 `find_facility_slots` 把场地、日期范围、预约时长和时间偏好交给它。预约子 Agent 按 `facility_availability` 查询对应日历，把场地和空档返回给 ZRent。新预约和改约都可以复用这一步。
+
+例如，住户说「周六下午三点帮我找一个篮球全场」。预约子 Agent 查每个全场对应的两个半场。假设三点两个全场都各有一个半场已被占用，ZRent 后端就根据两个半场的空档找出当天可订的全场时段。主 Agent 在原聊天里说明三点已满，并展示符合时长的备选时段。
+
+住户选定时段后，主 Agent 展示确认卡。住户在钱包里出具 ZK 住户资格证明，后端核验通过且时段仍可用时写入预约。预约子 Agent 的日历权限为只读。
 
 ## 租客和物业的流程
 
@@ -96,11 +121,3 @@ flowchart LR
 | 8 | `request_follow_up` | 主 Agent | 按申请编号或历史记录找回四类申请、查看进度和下一步。 |
 | 9 | `facility_availability` | 预约子 Agent | 按任务给定的场地和时间只读查日历、返回时段。 |
 | 10 | `wallet_verification_guidance` | 主 Agent | 引导使用确认卡和钱包，依据真实状态解释出证异常。 |
-
-## 联调验收
-
-- [ ] 主 Agent 与预约子 Agent 使用团队 OpenAI API 凭据分别完成一次真实工具调用。至少覆盖主 Agent 查房，以及日历 Agent 查空档并读回工具结果。校验 Chat Completions 出站请求是否带 `reasoning_effort: "none"`。
-- [ ] 22,500 美元测试凭证通过 B02 的 20,700 美元门槛，C03 的 33,600 美元请求按实际出证状态显示结果。入住确认和居住凭证可用分别更新欢迎卡。
-- [ ] 篮球半场被占用时对应全场不可订，全场订成后两个半场均占用。健身房第 16 个和泳池第 31 个同时间预约按满额处理。取消释放可用名额。
-- [ ] 聊天改约成功后旧时段释放，改约失败保留原预约。未开始、已过期和已取消的预约按后端状态核验，现场显示场地、时间和放行结果。
-- [ ] 匿名评价与确认正文绑定。同一条评价涉及噪音和物业服务时，物业统计两类各加一。租客端的已发布评价统一署名「已验证住户」。
