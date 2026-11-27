@@ -6,6 +6,7 @@
 
 > **2026-11-27 最新执行方向已同步**：团队确定以**固定版本的 OpenCode 源码轻改装（C1–C5）**构建 ZRent 专用 Agent，与真实 Concordium 钱包业务链并行推进，目标 **12 月 5 日冻结功能、12 月 9 日白天提交**。  
 > 快速阅读入口：
+> - **[AI 专用架构蓝图（AGENTS.md）](AGENTS.md)**：面向编程 AI Agent 的单文件结构化技术规范（现状真值、安全/隐私硬约束、数据模型、REST 契约、OpenCode 改造规范与测试网验收基准，各类 AI 工具可自动加载）；
 > - **[最新执行方案（Phase 02 · 2026-11-27）](docs/plans/phase02-opencode-dedicated-agent.md)**：OpenCode 专用化工作包（C1–C5）、功能取舍、首批 REST 接口契约、分工排期、超时退出规则与三分钟视频脚本；
 > - **[项目蓝图](PROJECT_BLUEPRINT.md)**：范围、架构摘要、更新日志与待办清单（B01–B07）；
 > - **[业务递进方案（Phase 01）](docs/plans/phase01-progressive-rental-flow.md)**：完整租住状态机与业务对象约束；
