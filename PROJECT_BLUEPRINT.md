@@ -1,26 +1,26 @@
 # ZRent Agent 项目开发蓝图
 
-> 创建与更新日期：2026-11-24。范围与架构入口；详细实施步骤见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)。
-> 当前事实：核对 `main` 的 `0f3a4a9`。正式应用仍待实现；当前只有共享资料与单租客实验。本次新增的是文档，不代表功能完成。
+> 创建日期：2026-11-24；最近更新：2026-11-27。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，最新 OpenCode 专用 Agent 执行基线、接口契约、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)。  
+> 当前事实：正式应用（React / OpenCode 运行层 / FastAPI）仍待实现；当前仓库可运行代码仍是共享资料（`demo/`）与单租客钱包实验（`experiments/wallet-trial/`）。本次同步的是执行方案文档，不代表功能完成。
 
 ## 一、决策点总览
 
-### 已确认范围与现有技术规划
+### 已确认范围与当前执行基线
 
 | 决策 | 内容 | 依据 |
 | --- | --- | --- |
-| 完整产品范围 | 收入预检、物业确认入住、居住凭证签发、停车、住户评价均属同一版本 | 2026-11-24 用户明确要求保留完整流程与评价 |
-| 实施方式 | 整体设计，按业务依赖逐步接通；不将后续步骤自动拆成下一产品版本 | 本次用户确认 |
+| 完整产品范围 | 收入预检、物业确认入住、居住凭证签发、普通停车、住户评价均属同一版本 | 2026-11-24 确认，2026-11-27 延续 |
+| 实施方式 | 整体设计，按业务依赖逐步接通；框架专用化与真实钱包业务链并行推进，不将后续步骤拆成下一版本 | 2026-11-27 执行基线 |
 | 居民服务关系 | 停车与评价依赖有效居住凭证，彼此独立，不以停车通过作为评价条件 | 原有 README 与业务测试 |
-| 技术框架 | React / TypeScript / Vite；FastAPI / Python；SQLite；Concordium Web3 ID；OpenAI 工具调用 | 现有 README，正式代码待建设 |
-| 隐私边界 | 精确收入试算在浏览器；模型不接收原始证明；后端确定资格规则 | 现有 README 与本次架构细化 |
+| 技术框架 | React / TypeScript / Vite（自有界面）；固定版本 OpenCode 轻改装运行层（TypeScript，C1–C5）；FastAPI / Python + SQLite（默认业务后端，首日最多 2 小时核对后冻结）；Concordium Web3 ID & Agent Registry | 2026-11-27 执行基线，正式代码待建设 |
+| 隐私与安全边界 | 精确收入试算在浏览器；模型不接收原始证明；后端确定资格规则并强制校验 Agent Badge、身份与逐笔 Consent | 原有规划与 2026-11-27 细化 |
 
-### 本次设计基线与待核对项
+### 设计基线、功能取舍与待核对项
 
-- 建议先运营一个平台 Agent，以 Registry / Agent Card 表达运营责任；租客保留自己的凭证并逐笔授权。登记参数、测试网入口和调用认证待联调，未注册前不宣称已有 Badge。
-- 网页和 Agent 调用相同业务服务；采用模块化单体，不增加多个模型或部署服务作为前置条件。
-- 专属停车保留原规划，双条件真实钱包支持待验证。x402 可独立集成，不是当前租住流程的基础依赖；不依赖仍在路线图中的 Protocol-Level Locks。
-- 以上为设计与实施基线；真实收入来源、签发运营方和试点合作方仍待团队确定，不将模拟数据描述为现实认证。
+- **平台 Agent 与信任控制**：首期固定运营一个平台 Agent Profile，以测试网 Agent Registry / Agent Card / Badge 表达运营责任；租客保留自己的凭证并逐笔授权。Badge 核验由后端强制执行，不能做成模型可跳过的工具。未完成测试网注册前不宣称已有 Badge。
+- **OpenCode 轻改装边界**：以固定提交的 OpenCode 源码建立 ZRent 专用启动入口、默认 Agent、源码内置业务工具（首批 3 个：查房、建预检草稿、查状态；后续补齐凭证进度、停车、评价）、任务暂停恢复及执行校验（工作包 C1–C5）。保留稳定底层执行能力，赛期**延期**无关依赖全面裁剪、执行循环重写、中文 token 校准、复杂压缩、完整调试器、事件回放、多法律 MCP 与通用法律冲突引擎。
+- **有条件加入项（按优先级）**：专属停车双条件（视早期真实钱包验证结果决定）→ 第二地区对比规则卡 → 最小审计时间线展示优化 → 独立可关闭的支付/手续费代付扩展。均不得阻塞主线状态机与 12 月 5 日冻结节点。
+- **事实边界**：以上为设计与实施基线；真实收入来源、签发运营方和试点合作方仍待团队确定，不将模拟数据描述为现实认证。
 
 ## 二、整体架构
 
@@ -37,32 +37,31 @@
 ### 模块与依赖
 
 ```text
-React 页面 / Agent 工具
-          ↓ 同一业务入口
-FastAPI → business → db / audit → SQLite
-                ├→ trust → Concordium Agent Registry / Agent Card
-                ├→ zk → 钱包证明条件 / 测试网验证器
-                └→ issuer → 官方签发与登记组件
+租客 → ZRent React 网页
+          ↓
+      应用入口 → 经轻改装的 OpenCode 专用运行时（TypeScript：产品装配 / 会话与任务 / 内置工具 / 执行校验）
+          ↓（内置工具与网页确认共用同一业务入口）
+      FastAPI 业务服务 → business → db / audit → SQLite
+                           ├→ trust → Concordium Agent Registry / Agent Card / Badge（后端强制核验）
+                           ├→ zk → 钱包证明条件 / 官方测试网验证器（两层校验）
+                           └→ issuer → 官方签发与登记适配器
 ```
 
 | 目标模块 | 职责与边界 | 当前状态 |
 | --- | --- | --- |
-| `frontend/src/pages/`、`wallet/` | 房源、确认、物业入住、停车和评价页面；钱包逐笔确认 | ⬜ 仅有 HTML 实验可参考 |
-| `backend/app/business/` | 房源规则、授权、申请、租约、入住、居民服务与回执 | ⬜ 从实验提取 |
-| `backend/app/agent/` | 查房与澄清、发起申请草稿、返回确认入口、查状态 | ⬜ 待实现 |
-| `backend/app/trust/` | 登记状态、卡片完整性、调用身份绑定 | ⬜ 待测试网联调 |
-| `backend/app/zk/` | 范围/集合/双条件、挑战、可信登记、完整条件核对 | ⬜ 有实验逻辑可复用 |
-| `backend/app/issuer/` | 收入凭证准备、物业确认后居住凭证签发与失效 | ⬜ 现场签发待接入 |
-| `backend/app/db/`、`audit/` | 申请归属、事务、运行记录与最少操作事件 | ⬜ 当前为单租客内存状态 |
+| `frontend/src/pages/`、`wallet/` | 房源、聊天、确认、物业入住、停车和评价页面；钱包逐笔确认 | ⬜ 仅有 HTML 实验可参考 |
+| OpenCode 专用运行层（C1–C5） | ZRent 独立启动入口、默认 Agent、源码内置工具、任务暂停恢复、上下文与脱敏边界 | ⬜ 源码固定与改装待实现 |
+| `backend/app/business/` | 房源规则与快照、授权、申请、租约、入住、居民服务、幂等与回执 | ⬜ 从实验提取 |
+| `backend/app/trust/` | 登记状态、卡片完整性、Badge 后端强制核验与调用身份绑定 | ⬜ 待测试网联调 |
+| `backend/app/zk/` | 范围/集合/双条件、挑战、可信登记、密码学+业务两层核对、防换门槛探测 | ⬜ 有实验逻辑可复用 |
+| `backend/app/issuer/` | 收入凭证准备、物业确认后居住凭证现场签发、交易追踪与失效 | ⬜ 现场签发待接入 |
+| `backend/app/db/`、`audit/` | 申请归属、事务、幂等去重、最小审计事件 | ⬜ 当前为单租客内存状态 |
 | `demo/`、`experiments/wallet-trial/` | 共享数据、样例与实验 | ✅ 已存在；实验通过不等于正式应用完成 |
 
-### 关键对象与公开契约
+### 关键对象与首批接口契约
 
-- `VerificationRequest`：操作类型、目标、会话、Agent、规则快照、挑战、到期与状态；不同业务不能混用。
-- `Consent`：绑定申请、目的、目标和期限；钱包连接不替代同意，公开 Badge 不替代调用认证。
-- `Lease / Occupancy / CredentialIssue`：独立保存物业确认、凭证持有人绑定、签发与失效结果。
-- `ReviewDraft / Review`：正文、社区、版本、对应核验申请、核验时间与标签有效性。证明前固定正文版本，发布时核对，避免改文后沿用旧授权。
-- `VerificationReceipt`：最小业务结果；不是新凭证，不对模型或公开页面暴露原始证明与凭证稳定标识。
+- **核心对象**：`ConversationBinding`（会话绑定）、`AgentProfile`、`VerificationRequest`（保存 `action`、`target`、规则快照与状态）、`Consent`、`ProofRequest`、`VerificationReceipt`、`Lease / Occupancy / CredentialIssue`、`ReviewDraft / Review` 及脱敏审计事件；不同业务不共用同一个 `verified` 状态，`operationId` 用于逻辑操作幂等防重。
+- **首批接口契约**（详见 [Phase 02 第六章](docs/plans/phase02-opencode-dedicated-agent.md#六最小数据与接口契约)）：`GET /api/rooms`、`GET /api/rooms/{id}`、`POST /api/requests`、`POST /api/requests/{id}/consent`、`GET /api/requests/{id}/proof-request`、`POST /api/requests/{id}/presentation`、`GET /api/requests/{id}`，外加物业受限确认/签发接口及评价草稿/发布接口。
 
 现有 `demo/verification-examples.json` 只覆盖第一步的收入预检样例；全部接口是目标契约，不能把文档中的目标路径当作已实现 API。
 
@@ -72,23 +71,24 @@ FastAPI → business → db / audit → SQLite
 
 | 递进步骤 | 当前证据 | 状态 |
 | --- | --- | --- |
-| 业务对象、申请与授权骨架 | 有接口样例和内存原型，正式后端未建立 | ⬜ 待实现 |
-| 收入预检与 Agent 身份 | 有旧价目钱包记录，当前价目与 Agent 登记待联调 | ⬜ 待集成 |
+| OpenCode 专用运行层（C1–C5） | 已确立轻改装工作包与验收标准，源码分支与启动入口待建立 | ⬜ 待实现 |
+| 业务对象、接口契约与授权骨架 | 有接口样例和内存原型，正式后端未建立 | ⬜ 待实现 |
+| 收入预检与 Agent 信任控制 | 有旧价目钱包记录，新版 22,500 价目与 Agent 登记/Badge 核验待联调 | ⬜ 待集成 |
 | 物业确认与居住凭证现场签发 | 原型确认入住，事先签发凭证；未贯通现场签发 | ⬜ 待集成 |
-| 停车与评价 | 有普通停车及固定正文评价原型；新字段和 18 栋名单待钱包复验 | ⬜ 待集成 |
-| 专属停车 | README 记录本地密码学库实验，真实钱包双条件待复验 | ⬜ 待联调 |
+| 普通停车与在住评价 | 有普通停车及固定正文评价原型；新字段和 18 栋名单待钱包复验 | ⬜ 待集成 |
+| 专属停车（有条件加入） | README 记录本地密码学库实验，真实钱包双条件待早期验证 | ⬜ 待联调 |
 
-当前活跃方案：[Phase 01 同版递进租住流程](docs/plans/phase01-progressive-rental-flow.md)。阶段顺序是工程依赖，全部核心步骤均在本版范围内。
+当前活跃方案：[Phase 01 同版递进租住流程](docs/plans/phase01-progressive-rental-flow.md)（业务基线）与 [Phase 02 ZRent 专用 Agent 改造与实施方案](docs/plans/phase02-opencode-dedicated-agent.md)（最新执行基线，11 月 27 日 – 12 月 9 日）。
 
 ## 四、技术选型详情
 
 - **页面**：React、TypeScript、Vite、CSS Modules；Concordium 浏览器钱包。
-- **业务**：Python、FastAPI、SQLite；页面和工具调用同一应用服务。
-- **证明**：Concordium Web3 ID 与官方测试网验证器；从实验复用规则与回执核对，不自研密码学。
-- **签发**：官方 Issuer 与凭证登记组件；先固定楼栋、有效期和专属权益等字段，再实现签发、停车和评价消费者。
-- **Agent**：OpenAI Responses API 与函数调用；密钥在服务端，工具不能覆盖可信登记或正式门槛。
-- **Agent 身份**：依据[官方 Badge 文档](https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html)核对登记、Active 状态、卡片完整性；测试网配置另行确认，不能直接复制文档中的主网地址。
-- **支付**：独立扩展。先解决真实业务用途和测试网签名流程，不把尚未提供的托管能力当作既有组件。
+- **Agent 运行层**：基于固定提交的 OpenCode 源码（TypeScript）做轻改装（C1–C5），独立启动并禁用开发工具，不要求用户安装扩展；首期固定一个模型与提示版本。
+- **业务与数据**：默认 Python、FastAPI、SQLite（启动时最多 2 小时核对团队能力，除非业务后端尚无可复用实现且负责人熟 TS 并能当场跑通接口样例，否则锁死 FastAPI）；页面与 Agent 工具调用同一业务服务。
+- **证明**：Concordium Web3 ID 与官方测试网验证器；从实验复用规则与回执核对，执行密码学 + 业务两层校验，不自研密码学。
+- **签发**：官方 Issuer 与凭证登记组件；先固定楼栋、有效期和受限持有人关联等最小字段，再实现现场签发、停车和评价消费者。
+- **Agent 身份**：依据[官方 Badge 文档](https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html)与 Agent Registry MCP 核对登记、Active 状态、卡片完整性，由后端强制执行；测试网配置另行确认，不直接复制主网地址。
+- **支付**：独立可关闭扩展，不改主线状态机，不阻塞主流程；区分手续费代付（Sponsored Tx）与 Agent 支付（x402）。
 
 ## 五、使用指南
 
@@ -99,9 +99,15 @@ python -B experiments/wallet-trial/test_policy.py
 python -B experiments/wallet-trial/trial.py
 ```
 
-页面：`http://127.0.0.1:8773`；共享数据：`/catalog`。需要匹配的测试凭证和 Concordium 钱包才能进行真实证明。业务测试使用模拟验证响应；此处不新增未实现的 React / FastAPI 启动命令。
+页面：`http://127.0.0.1:8773`；共享数据：`/catalog`。需要匹配的测试凭证和 Concordium 钱包才能进行真实证明。业务测试使用模拟验证响应；此处不新增未实现的 React / OpenCode / FastAPI 启动命令。
 
 ## 六、更新日志
+
+### 2026-11-27
+
+- 新增 [Phase 02 ZRent 专用 Agent 改造与实施方案](docs/plans/phase02-opencode-dedicated-agent.md)，确立基于 OpenCode 源码轻改装（C1–C5）的专用 Agent 执行基线、首批 REST 接口契约、A–E 分工与 11 月 27 日 – 12 月 9 日冲刺排期。
+- 明确赛期功能取舍与六类超时退出规则：聚焦主线闭环与真实钱包/签发/Badge 核验，将全面裁剪依赖、重写执行循环、中文 token 校准、多法律 MCP 与通用法律冲突引擎等重工程明确延期。
+- 同步更新本蓝图、[方案索引](docs/plans/INDEX.md) 与 [README](README.md)；所有正式应用能力继续标为待实现。
 
 ### 2026-11-24
 
@@ -116,26 +122,29 @@ python -B experiments/wallet-trial/trial.py
 
 | 编号 | 问题与依据 | 下一步 | 状态 |
 | --- | --- | --- | --- |
-| B01 | 正式应用目录尚不存在，实验为单租客状态 | 建立共用业务服务、持久化与会话归属 | ⬜ 待处理 |
+| B01 | 正式应用目录尚不存在，实验为单租客状态 | 建立共用业务服务、持久化、幂等与会话归属 | ⬜ 待处理 |
 | B02 | 现价目要求 22,500 收入凭证，旧钱包记录使用旧金额 | 复验 B02 20,700 与 C03 33,600 门槛 | ⬜ 待处理 |
-| B03 | 现场签发与退租失效未贯通 | 固定居住字段与持有人绑定，接物业确认与签发结果 | ⬜ 待处理 |
-| B04 | Agent 未登记；公开标识本身不能认证调用者 | 核对测试网入口，接登记、卡片及受控调用身份 | ⬜ 待处理 |
+| B03 | 现场签发与退租失效未贯通 | 固定居住字段与持有人绑定，接物业确认与现场签发结果 | ⬜ 待处理 |
+| B04 | Agent 未登记；公开标识本身不能认证调用者 | 核对测试网入口，接登记、卡片及后端强制 Badge 核验 | ⬜ 待处理 |
 | B05 | 评价原型为固定正文，新版 18 栋名单未完成钱包复验 | 固定评价草稿版本后独立核验，再持久化发布 | ⬜ 待处理 |
-| B06 | 公开提交代码与真实试点尚未落实 | 提交前准备可公开版本与可信签发、用户试点计划 | ⬜ 待处理 |
+| B06 | 公开提交代码与真实试点反馈尚未落实 | 提交前准备可公开版本、干净复现说明与少量真实用户反馈 | ⬜ 待处理 |
+| B07 | OpenCode 专用运行时（C1–C5）尚未固定分支与启动验证 | 固定上游提交，建立 ZRent 入口、禁用开发工具并接通首批 3 个工具 | ⬜ 待处理 |
 
 ## 八、当前活跃 Phase
 
 | Phase | 范围 | 实现状态 | 方案 |
 | --- | --- | --- | --- |
-| 01 | 同版递进接通预检、物业入住、签发、停车、评价及 Agent 信任 | 已规划，功能待实现；不因文档提交标为完成 | [实施步骤](docs/plans/phase01-progressive-rental-flow.md) |
+| 01 | 同版递进接通预检、物业入住、签发、停车、评价及 Agent 信任（业务基线） | 已规划，功能待实现；不因文档提交标为完成 | [Phase 01](docs/plans/phase01-progressive-rental-flow.md) |
+| 02 | 基于 OpenCode 轻改装的专用 Agent（C1–C5）、首批接口契约、11/27–12/9 排期与退出规则（执行基线） | 已规划，待启动验证与实现；不因文档提交标为完成 | [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) |
 
 ## 九、文档导航
 
 | 文档 | 说明 |
 | --- | --- |
-| [README](README.md) | 产品介绍、团队交接、现有实验与启动入口 |
+| [README](README.md) | 产品介绍、最新方向速览、分工排期、现有实验与启动入口 |
 | [方案索引](docs/plans/INDEX.md) | 活跃与归档方案 |
-| [Phase 01](docs/plans/phase01-progressive-rental-flow.md) | 完整产品的模块、状态、依赖与实施步骤 |
+| [Phase 01](docs/plans/phase01-progressive-rental-flow.md) | 完整产品的业务模块、状态机与依赖基线 |
+| [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) | 2026-11-27 专用 Agent 改造与实施方案（最新执行基线） |
 | [共享数据说明](demo/README.md) | 房源字段与第一步用例 |
 | [历史方案目录](docs/archive/) | 完成后原名归档；当前暂无已完成方案 |
 
