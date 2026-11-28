@@ -1,6 +1,6 @@
 # ZRent Agent 项目开发蓝图
 
-> 创建日期：2026-11-24；最近更新：2026-11-27。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，最新 OpenCode 专用 Agent 执行基线、接口契约、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)。  
+> 创建日期：2026-11-24；最近更新：2026-11-28。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，OpenCode 专用 Agent 执行基线、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)，源码接入与预约扩展细化见 [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md)。  
 > 当前事实：正式应用（React / OpenCode 运行层 / FastAPI）仍待实现；当前仓库可运行代码仍是共享资料（`demo/`）与单租客钱包实验（`experiments/wallet-trial/`）。本次同步的是执行方案文档，不代表功能完成。
 
 ## 一、决策点总览
@@ -21,6 +21,7 @@
 - **OpenCode 轻改装边界**：以固定提交的 OpenCode 源码建立 ZRent 专用启动入口、默认 Agent、源码内置业务工具（首批 3 个：查房、建预检草稿、查状态；后续补齐凭证进度、停车、评价）、任务暂停恢复及执行校验（工作包 C1–C5）。保留稳定底层执行能力，赛期**延期**无关依赖全面裁剪、执行循环重写、中文 token 校准、复杂压缩、完整调试器、事件回放、多法律 MCP 与通用法律冲突引擎。
 - **有条件加入项（按优先级）**：专属停车双条件（视早期真实钱包验证结果决定）→ 第二地区对比规则卡 → 最小审计时间线展示优化 → 独立可关闭的支付/手续费代付扩展。均不得阻塞主线状态机与 12 月 5 日冻结节点。
 - **事实边界**：以上为设计与实施基线；真实收入来源、签发运营方和试点合作方仍待团队确定，不将模拟数据描述为现实认证。
+- **2026-11-28 框架细化提议**：依据用户要求细化 Phase 03；核对 OpenCode 2.4.1 提交的 `packages/core` 注册与执行接入，保留原 C1–C5 与完整租住主线。新增设施与入场的赛期范围仍待确认，源码核对不等于运行时固定、构建或验收完成。
 
 ## 二、整体架构
 
@@ -67,6 +68,8 @@
 
 ## 三、实施进度
 
+2026-11-28 已完成框架文档细化，详见 [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md) 和 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)：目标采用 SQLite 权威预约、日历异步投影、资格/业务/同步状态分离，以及真实用户确认和入场持有人绑定。均为待实现设计，不改变下表的主线状态。
+
 已完成正式应用 Phase：暂无。现有成果是范围与集合证明实验、共享房源和业务规则测试；历史真实钱包记录保留在 [README](README.md#开发与测试进度)。
 
 | 递进步骤 | 当前证据 | 状态 |
@@ -83,6 +86,7 @@
 ## 四、技术选型详情
 
 - **页面**：React、TypeScript、Vite、CSS Modules；Concordium 浏览器钱包。
+- **源码核对基线（未导入）**：OpenCode `59af60fbf44b6144e1c2e1051e7f8fd576c8d8d9` / 2.4.1，Calendar Agent `d6a20cb9bfc26bb6802cdb34766e57f5b69703d3`；详细注册位置、只读裁剪和目标目录见 Phase 03。构建版本与部署证据待开发补齐。
 - **Agent 运行层**：基于固定提交的 OpenCode 源码（TypeScript）做轻改装（C1–C5），独立启动并禁用开发工具，不要求用户安装扩展；首期固定一个模型与提示版本。
 - **业务与数据**：默认 Python、FastAPI、SQLite（启动时最多 2 小时核对团队能力，除非业务后端尚无可复用实现且负责人熟 TS 并能当场跑通接口样例，否则锁死 FastAPI）；页面与 Agent 工具调用同一业务服务。
 - **证明**：Concordium Web3 ID 与官方测试网验证器；从实验复用规则与回执核对，执行密码学 + 业务两层校验，不自研密码学。
@@ -105,7 +109,7 @@ python -B experiments/wallet-trial/trial.py
 
 ### 2026-11-28
 
-- 整理 [第一版 Agent 框架草稿](docs/plans/phase03-zrent-agent-framework-draft.md) 供团队讨论，记录 OpenAI 选型、只读预约子 Agent、14 个 Tool、10 个 Skill，以及设施预约和隐私入场规则。
+- 修订 [第一版 Agent 框架](docs/plans/phase03-zrent-agent-framework-draft.md) 与 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)。基于 OpenCode 2.4.1 与日历 Agent 源码核对 C1–C5 接入，参考生产级 Agent 开发文档补充对话 Run、SSE、会话并发、工具限时重试、A2A 任务生命周期和分层验收。预约同步按设施时段投影。当前为设计，正式应用待实现。
 
 ### 2026-11-27
 
@@ -126,13 +130,14 @@ python -B experiments/wallet-trial/trial.py
 
 | 编号 | 问题与依据 | 下一步 | 状态 |
 | --- | --- | --- | --- |
-| B01 | 正式应用目录尚不存在，实验为单租客状态 | 建立共用业务服务、持久化、幂等与会话归属 | ⬜ 待处理 |
+| B01 | 正式应用目录已有 README 骨架，尚无正式实现；实验为单租客状态 | 建立共用业务服务、持久化、幂等与会话归属 | ⬜ 待处理 |
 | B02 | 现价目要求 22,500 收入凭证，旧钱包记录使用旧金额 | 复验 B02 20,700 与 C03 33,600 门槛 | ⬜ 待处理 |
 | B03 | 现场签发与退租失效未贯通 | 固定居住字段与持有人绑定，接物业确认与现场签发结果 | ⬜ 待处理 |
 | B04 | Agent 未登记；公开标识本身不能认证调用者 | 核对测试网入口，接登记、卡片及后端强制 Badge 核验 | ⬜ 待处理 |
 | B05 | 评价原型为固定正文，新版 18 栋名单未完成钱包复验 | 固定评价草稿版本后独立核验，再持久化发布 | ⬜ 待处理 |
 | B06 | 公开提交代码与真实试点反馈尚未落实 | 提交前准备可公开版本、干净复现说明与少量真实用户反馈 | ⬜ 待处理 |
 | B07 | OpenCode 专用运行时（C1–C5）尚未固定分支与启动验证 | 固定上游提交，建立 ZRent 入口、禁用开发工具并接通首批 3 个工具 | ⬜ 待处理 |
+| B08 | 新增预约与入场仅完成设计，日历多资源与持有人关联待验证 | 按 Phase 03 核对固定 fork、14 工具契约、容量事务和入场协议；明确赛期范围 | ⬜ 待实现/确认 |
 
 ## 八、当前活跃 Phase
 
@@ -140,6 +145,7 @@ python -B experiments/wallet-trial/trial.py
 | --- | --- | --- | --- |
 | 01 | 同版递进接通预检、物业入住、签发、停车、评价及 Agent 信任（业务基线） | 已规划，功能待实现；不因文档提交标为完成 | [Phase 01](docs/plans/phase01-progressive-rental-flow.md) |
 | 02 | 基于 OpenCode 轻改装的专用 Agent（C1–C5）、首批接口契约、11/27–12/9 排期与退出规则（执行基线） | 已规划，待启动验证与实现；不因文档提交标为完成 | [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) |
+| 03（细化稿） | 源码接入、Tool/API、只读 A2A、预约与入场扩展 | 文档已细化；实现/验收未完成，新增赛期范围待确认 | [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md) |
 
 ## 九、文档导航
 
@@ -149,6 +155,8 @@ python -B experiments/wallet-trial/trial.py
 | [方案索引](docs/plans/INDEX.md) | 活跃与归档方案 |
 | [Phase 01](docs/plans/phase01-progressive-rental-flow.md) | 完整产品的业务模块、状态机与依赖基线 |
 | [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) | 2026-11-27 专用 Agent 改造与实施方案（最新执行基线） |
+| [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md) | OpenCode 源码接入与预约、入场框架细化；待实现 |
+| [Phase 03 Tool/API](docs/plans/phase03-tool-api-contracts.md) | 工具参数、REST、状态、事务对象与错误码目标契约 |
 | [共享数据说明](demo/README.md) | 房源字段与第一步用例 |
 | [历史方案目录](docs/archive/) | 完成后原名归档；当前暂无已完成方案 |
 

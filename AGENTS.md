@@ -2,7 +2,7 @@
 
 > **Audience**: Development-time coding AI agents (Antigravity, OpenCode, Claude Code, Codex, Cursor, Copilot) and engineers working on `Adrian-KK/zrent-agent`.  
 > **Runtime Isolation Warning**: ZRent's production tenant-facing OpenCode runtime MUST disable workspace instruction auto-discovery so this file is NEVER injected into end-user renter conversations.  
-> **Last Synced**: 2026-11-27 (aligned with `PROJECT_BLUEPRINT.md`, `Phase 01`, and `Phase 02`).  
+> **Last Synced**: 2026-11-28 (Phase 01/02 remain the execution baseline; Phase 03 adds source-grounded implementation details and proposed booking/access extensions).  
 > **Ground Truth Policy**: Never assume planned modules exist until verified in the repository tree, and never mark a feature complete based on documentation alone.
 
 ---
@@ -189,12 +189,16 @@ experiments/      # Existing wallet prototype (keep as reference)
 
 ## 10. Source-of-Truth Documentation Map
 
+Phase 03 is a design supplement, not implementation evidence. Its OpenCode reference is 2.4.1 commit `59af60fbf44b6144e1c2e1051e7f8fd576c8d8d9` under `packages/core`, not legacy `packages/opencode`. Do not assume the source is vendored or builds. Preserve core scope; facility delivery scope still requires team scheduling. For the proposed extension: tools prepare cancellation/rescheduling drafts; only authenticated user confirmation authorizes mutations; separate proof/business/calendar status; enforce output validation/redaction after `execute.after`; SQLite owns capacity and atomic resource changes; Calendar is an asynchronous projection; access requires independently verified holder/account binding. Explicitly loaded business skills must not re-enable workspace discovery.
+
 | File | Role |
 | :--- | :--- |
 | `AGENTS.md` (this file) | AI-first technical blueprint, hard invariants, API & schema contract |
 | `README.md` | Human landing page, product overview, tested progress, roles & sprint schedule |
-| `PROJECT_BLUEPRINT.md` | Architecture summary, decision log, backlog (`B01`–`B07`), document index |
+| `PROJECT_BLUEPRINT.md` | Architecture summary, decision log, backlog (`B01`–`B08`), document index |
 | `docs/plans/INDEX.md` | Active & archived implementation plans |
 | `docs/plans/phase01-progressive-rental-flow.md` | Business state machines, parking/review rules, foundational product baseline |
 | `docs/plans/phase02-opencode-dedicated-agent.md` | 2026-11-27 OpenCode dedicated agent execution plan, C1–C5, schedule & fallback rules |
+| `docs/plans/phase03-zrent-agent-framework-draft.md` | Source-grounded OpenCode integration, task lifecycle, calendar, booking, access and acceptance design |
+| `docs/plans/phase03-tool-api-contracts.md` | Proposed 14-tool inputs, REST endpoints, business objects, state and error contracts; not yet implemented |
 | `demo/README.md` | Catalog fields (`demo/rooms.json`), pricing basis, Phase 1 examples |
