@@ -9,7 +9,7 @@
 > - **[第一阶段开发入口](#第一阶段开发入口)**：四组任务、代码目录、测试记录和交付时间；
 > - **[AI 专用架构蓝图（AGENTS.md）](AGENTS.md)**：面向编程 AI Agent 的单文件结构化技术规范（现状真值、安全/隐私硬约束、数据模型、REST 契约、OpenCode 改造规范与测试网验收基准，各类 AI 工具可自动加载）；
 > - **[最新执行方案（Phase 02 · 2026-11-27）](docs/plans/phase02-opencode-dedicated-agent.md)**：OpenCode 专用化工作包（C1–C5）、功能取舍、首批 REST 接口契约、分工排期、超时退出规则与三分钟视频脚本；
-> - **[框架实施细化稿（Phase 03 · 修订版 4）](docs/plans/phase03-zrent-agent-framework-draft.md)**：以 OpenCode 2.4.1 源码为基础，细化 GUI/CLI、开发约定、对话恢复、14 个 Tool、只读 A2A、预约事务与分层验收。接口见 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)。实现与联调待完成。
+> - **[框架实施细化稿（Phase 03 · 修订版 6）](docs/plans/phase03-zrent-agent-framework-draft.md)**：基于 OpenCode 2.4.1，覆盖 GUI/CLI、业务工作流、14 个工具的场景与预算、写入恢复、只读 A2A 和预约验收。接口见 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)。实现与联调待完成。
 > - **[项目蓝图](PROJECT_BLUEPRINT.md)**：范围、架构摘要、更新日志与待办清单（B01–B08）；
 > - **[业务递进方案（Phase 01）](docs/plans/phase01-progressive-rental-flow.md)**：完整租住状态机与业务对象约束；
 > - **[方案索引](docs/plans/INDEX.md)**：活跃与归档方案总览。  

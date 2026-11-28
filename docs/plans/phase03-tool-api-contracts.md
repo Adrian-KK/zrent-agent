@@ -1,6 +1,6 @@
 # Phase 03 · Tool、REST 与状态契约
 
-**2026-11-28 · 修订版 4 配套设计，待实现。** 适用 [框架细化稿](phase03-zrent-agent-framework-draft.md)。既有收入接口路径沿用 Phase 02。正式业务接口以 FastAPI OpenAPI 和同版本示例为准。SSE 事件与 A2A 适配器各有独立契约。
+**2026-11-28 · 修订版 6 配套设计，待实现。** 适用 [框架细化稿](phase03-zrent-agent-framework-draft.md)。既有收入接口路径沿用 Phase 02。正式业务接口以 FastAPI OpenAPI 和同版本示例为准。SSE 事件与 A2A 适配器各有独立契约。
 
 ## 1. 通用请求与身份
 
@@ -35,6 +35,13 @@
 
 卡片展示后端确认的房源门槛、正文版本、新旧时段和状态；允许按钮由后端给出受限枚举，禁止模型添加任意动作。`version` 是业务聚合单调版本，提交和状态变更时增加；晚到响应不得覆盖更新版本。
 
+### 2.1 结构化结果与失败分支
+
+- 工具入参、后端响应和 OpenCode 最终工具结果分别按版本化 schema 校验。结构化结果按接口区分成功与失败，申请卡必须有 `requestId/version/cardRef` 及该动作对应的状态枚举。FastAPI 根据持久化状态生成 `waitReason/nextAction`，OpenCode 和前端按枚举展示。聊天文本只用于解释和追问。
+- 参数缺失时请用户补充。首次格式错误且执行尚未开始时，可在本轮预算内修正一次；修正后仍不合法则停止。核心状态字段缺失或互相矛盾时，返回安全错误并引导查询原申请。若写入已经发出，沿用原操作编号核对结果。
+- 选填的展示文本缺失时可使用模板。必要证据缺失时停在当前阶段或按业务规则失败。钱包报告取消或未取得证明时显示对应结果。Badge 或验证服务不可用时保留申请供核对或重试，资格结果以实际验证记录为准。
+- 列表工具首轮联调采用默认 5 条、单次送入模型最多 10 条。需要更多时用游标或收窄条件。房源返回选房所需公开字段，候选返回时区、时间、余位和可引用的 `slotOfferId`。长正文按字段限制送给模型，完整预览由认证页面读取。先裁剪列表和可选文本，再校验 DTO，保留版本、状态、引用及下一步。工具错误使用稳定码和安全说明，并按原 `toolCallId` 返回失败结果。
+
 ## 3. 14 个业务 Tool
 
 所有工具执行前均校验服务身份、会话绑定与工具白名单；写入类还检查 Agent Badge。公开读取的 Badge 失败策略由服务统一配置，不给模型跳过受理检查的路径。下表参数只列业务字段，分页大小最大 50，查询时限和字符串长度在 schema 固定。
@@ -44,7 +51,7 @@
 | `search_rooms` | `filters:{zoneId?,bedrooms?,floorMin?,floorMax?,rentMin?,rentMax?},cursor?,limit?` | 房源 ID、公开字段、nextCursor | `GET /api/rooms`；无精确收入字段，不做资格结论 |
 | `get_room` | `roomId` | 详情、月租、公开收入门槛、ruleVersion | `GET /api/rooms/{id}`；目标必须来自正式目录 |
 | `create_income_check_draft` | `roomId` | draft request、用途和确认卡 | `POST /api/requests {action:income_precheck,target:{roomId}}`；只建草稿 |
-| `get_request_status` | `requestId` | 三类状态、版本、最小结果、下一步 | `GET /api/requests/{id}`；查本人，证明不出模型 |
+| `get_request_status` | `requestId` | 三类状态、申请版本、最小结果、下一步。已关联本人预约时同时返回 `bookingId/bookingVersion` 与时段摘要 | `GET /api/requests/{id}`；查本人，证明不出模型 |
 | `create_parking_request` | `zoneId?` | 选定区、普通停车规则、确认卡 | `POST /api/requests {action:parking_general,target:{zoneId}}`；缺省区由后端确定；专属停车未启用时拒绝，不悄悄降级 |
 | `create_review_draft` | `communityId,body,tags[],draftId?,expectedVersion?` | draftId、draftVersion、对应 requestId、正文预览 | 新建 `POST /api/review-drafts`；修改 `PATCH /api/review-drafts/{id}`；保存并创建独立 resident_review 草稿申请，尚不发布 |
 | `find_facility_slots` | `facilityIds[],timeMin,timeMax,durationMinutes,preferences?` | slotOfferId、场地、起止、剩余量、checkedAt、expiresAt、完整/未知查询状态 | `POST /api/facility-slot-queries`；只读业务数据，可记录查询结果；后端委派 A2A 并复算 |
@@ -62,9 +69,36 @@
 
 ### 3.1 按场景提供工具并限制重复调用
 
-四个收入主线工具先完成。居民和设施工具按功能开关、服务端角色及任务阶段加入当前请求的工具清单。意图不明确时只提供读取或请用户澄清，后端始终校验授权。工具描述明确用途、必填参数、结果和等待点。入参在 OpenCode executor 校验，业务约束在 FastAPI 校验，返回值用精简 DTO 并在最终发送前校验。
+每次模型请求的候选集取自已启用模块、可信会话权限和当前任务场景。模型对意图的判断仅用于缩小候选范围。实时数据须通过允许的读取获得，缺少信息时先澄清。用户询问规则、比较选项或仅提到“预约”“取消”时，可回答或读取规则，写入需要本轮明确的操作意图与可解析的目标。只有受认证页面上的确认能够推进业务。
 
-同一轮对同一工具与同一组规范化参数的相同失败累计两次后停止重复调用，交给卡片或用户下一步。计数可随单轮执行结束释放，跨轮次写操作由持久化幂等记录保护。独立只读工具可在受限并发下运行，写入类草稿按同一业务意图串行。每轮包含总期限、工具次数上限与单次调用期限，初值由联调配置，结果记录实际用量。
+| 场景 | 可提供的读取工具 | 开放草稿工具的条件 |
+| --- | --- | --- |
+| 找房与收入预检 | `search_rooms`、`get_room`、有本人申请引用时的 `get_request_status` | 用户明确要预检且选定目录内房源时开放 `create_income_check_draft` |
+| 入住或跟进申请 | `get_residency_status`、`list_my_requests`、`get_request_status` | 跟进已等待确认、签名或物业的任务时只读原状态。已有草稿优先返回原卡 |
+| 停车与评价 | `get_residency_status`、`list_public_reviews`、`get_request_status` | 相应能力已启用且满足后端草稿前置条件时，按明确意图开放 `create_parking_request` 或 `create_review_draft`。普通停车区域缺省值由后端确定 |
+| 查设施、约场与管理预约 | `list_facilities`、`find_facility_slots`、`list_my_requests`、`get_request_status` | 设施开关启用后按意图开放新约、取消或改约中的一个草稿工具。新约使用有效候选引用，取消使用本人预约和当前版本，改约同时需要这两类引用 |
+
+模型可见的工具描述写清用途、调用条件、结果与停止点。字段说明写格式、单位、必填关系、枚举和默认值。每个默认值在可执行 schema 中定义一次。模型参数使用具名字段和严格 schema，拒绝未声明字段。OpenCode 验结构和范围，FastAPI 验当前权限、目标归属与业务状态。房源 ID 来自目录结果，预约版本和候选引用来自已读取的业务结果。示例描述可直接用于首轮联调。
+
+| 工具 | 描述示例 | 关键字段说明 |
+| --- | --- | --- |
+| `search_rooms` | 用户需要查询或比较当前房源时使用，返回公开列表与分页游标 | `rentMin/rentMax` 为月租，单位 USD，且下限不大于上限。精确收入试算由浏览器完成 |
+| `create_income_check_draft` | 用户明确要求为已选房源做收入预检时使用。创建待确认草稿，返回确认卡后结束本轮 | `roomId` 必填，取自正式房源目录。预检门槛由服务端按房源规则确定 |
+| `get_request_status` | 读取一笔本人申请的当前状态。等待时返回原卡和下一步 | `requestId` 必填，来自原卡或本人申请列表。存在多条符合条件的申请时先请用户选择 |
+| `cancel_facility_booking` | 用户要求取消指定预约时准备取消确认卡。用户在页面确认后才释放时段 | `bookingId` 取自本人预约，`expectedVersion` 使用该预约的 `bookingVersion`，改约工具沿用同一映射 |
+
+### 3.2 执行预算与错误语义
+
+以下为联调起点，最终值按固定运行时与模型实测调整。Run 总预算包含模型、工具、自动重试和卡片结算。单次工具的全部下游请求和重试共用该次截止时间，实际截止时间取该工具预算与 Run 剩余预算中较早者。客户端连接和读响应分别设超时，取消信号传到下游。超时或取消后仍须按原 ID 结算已接收的调用。
+
+| 项目 | 联调初值与行为 |
+| --- | --- |
+| Run | 30 秒、最多 4 个模型步骤，处理前 6 次工具调用请求。无效参数、被拦截的调用和 Skill 加载计入额度。超限调用结算为 `tool_budget_exceeded`，预算耗尽后结束模型循环。结束前预留时间保存 Run 与卡片，期限内查不清的写入留待恢复 |
+| 工具 | 普通查询及草稿每次最多 5 秒，设施候选查询最多 10 秒，内层 A2A 保持最多 8 秒。独立临时读取错误可自动重试一次，限流需剩余时间足以遵守 `Retry-After` |
+| 并发与停止 | 独立读取最多并发 2 个。每次模型响应按调用顺序至多受理一个合格的草稿写入，其余写入返回 `tool_batch_conflict`。草稿结果要求用户确认时，落盘并发送卡片，结算未完成的本轮调用并停止模型循环 |
+| 失败次数 | 同一 Run 按工具名和规范化后的业务参数累计可恢复执行失败。两次失败后，同参请求在下游调用前返回 `tool_retry_exhausted`。计数排除成功的查询和业务结果，如无房源、等待钱包或时段冲突。权限拒绝、未知写入等按各自规则立即结束相关动作。校验未通过时沿用 §2.1 的一次格式修正 |
+
+在运行时内存保存本轮计数，随 Run 结束释放。参数规范化只用于比较有相同业务语义的调用，例如展开默认值、固定对象键顺序，并按 schema 定义处理无序集合。已知参数错误、过期版本和业务冲突使用新的有效信息重新决策，原参重试直接结束。业务幂等由 SQLite 持久化，跨重启使用原逻辑操作。记录 `runId`、工具名、调用次数、耗时、结果码和预算耗尽原因，诊断信息使用字段白名单。
 
 ## 4. REST 补充契约
 
@@ -175,7 +209,7 @@ CLI 的 `--json` 输出一个终态 JSON 对象。stderr 用于诊断。业务�
 | Operation | principal、action、operationId、规范化 payload、结果引用；唯一作用域，参数不一致拒绝 |
 | CalendarSyncJob | projectionKey、projectionVersion、稳定 eventId、status、attempts、nextRetryAt。与占用更新同事务登记，按投影键串行写入，将结果关联回受影响的预约版本 |
 | ConversationRun | conversationId、clientMessageId、runId、状态、请求摘要、租约与安全结果引用。原子约束一会话一活跃轮，终态结果可重读 |
-| AgentTask | 可信用户/对话绑定、requestId、operationId、waitReason、observedVersion；不保存证明副本 |
+| AgentTask | 可信用户/对话绑定、请求关联、逻辑操作、观察版本及等待条件，详细字段见 [等待与恢复](phase03-zrent-agent-framework-draft.md#62-等待与恢复) |
 | EntryChallenge/EntryEvent | terminalId、facilityId、bookingId/version、nonce、expiresAt、consumedAt、outcome；消费与入场计数原子提交 |
 
 单人容量预约还需本人同时段去重。全场与连续两小时的资源集合在一笔事务获得，不能由模型分别调用两次预约再组合。相邻 `[09:00,10:00)` 与 `[10:00,11:00)` 不冲突。
@@ -202,6 +236,20 @@ CLI 的 `--json` 输出一个终态 JSON 对象。stderr 用于诊断。业务�
 
 service_error 是否可恢复取决于 challenge 是否已消费、Consent 是否到期和业务是否已提交。规则是先查原记录；已消费挑战不复用，已成功写入不再次执行，过期需重新确认。用户取消钱包只关闭当前尝试，不凭模型指令恢复授权。
 
+### 6.1 工作流提交与恢复
+
+收入预检的可确认草稿返回 `proofStatus=not_started`、`businessStatus=awaiting_confirmation`、`waitReason=waiting_user`。确认后两个状态均为 `awaiting_proof`，等待原因为 `waiting_wallet`。有效提交进入 `verifying/processing`。B02 通过后返回 `verified/completed`，`waitReason=none`。钱包取消或未取得证明且没有提交 presentation 时，页面即时提示钱包结果，服务端申请依原状态和有效期管理。
+
+| 入口事件 | 接受条件与确定性分支 | 恢复依据 |
+| --- | --- | --- |
+| 草稿请求重复、响应丢失 | 校验身份并按原键比对参数；已有业务记录时返回其结果引用 | `Operation` 与草稿同事务提交。返回原申请后按最新版本取卡 |
+| 用户确认与挑战创建 | 归属和版本匹配才受理；同一确认操作复用原记录，过期前按原挑战出证 | Consent、挑战与状态同事务保存，取消动作的确认与资源释放也同事务 |
+| 证明提交及验证结果 | 先登记单个有效尝试，网络验证完成后检查 `attemptId`、租约、挑战与当前业务条件。迟到或已失效的尝试不能提交 | 回执、挑战消费与对应业务更新同事务。重启时查已有结果，仍有效且未消费的挑战按 §4.1 由用户重新提交 |
+| 物业确认及外部签发 | 独立物业身份和入住版本通过后登记签发意图。交易结果未知则查询原签发记录与外部状态 | 入住变更与签发意图同事务。外部结果尚未核实时保留待核对状态。确认前次未生效且没有在途交易后才能重试 |
+| 原卡刷新或可信事件 | 重查归属与版本，按后端当前状态给出下一步。重复事件或旧版本不能再次执行已提交操作 | 业务对象的 `version` 与 `AgentTask.observedVersion`，已有结果使用原引用 |
+
+同一幂等键的已提交写入先按可信操作归属查原结果。版本、授权与业务前置条件用于校验尚未提交的新写入，避免同一确认因上次提交已提升版本而被误报为冲突。
+
 ## 7. 错误码与重试
 
 | HTTP / code | 处理与用户呈现 |
@@ -218,7 +266,19 @@ service_error 是否可恢复取决于 challenge 是否已消费、Consent 是�
 
 钱包报告“未取得证明”属于业务结果，不伪装成服务器验证已失败。已处理 presentation 可返回 200 + slot_conflict；直接提交时发现资源冲突可返回 409，两种情况共用稳定 code，前端以业务结果解释。
 
-读请求在剩余预算充足时对暂时网络错误有限退避重试。遇到限流遵守 Retry-After，参数错误、权限拒绝和业务冲突直接返回。写请求结果不明时先按业务 ID 或幂等键查询。查询确认未提交后，才按原键重试。流式输出开始后遇到不可恢复的故障结束本轮，恢复由 Run 查询处理。
+读请求按 [执行预算](#32-执行预算与错误语义) 处理。运行时拒绝使用稳定的工具错误码 `tool_not_available`、`tool_batch_conflict`、`tool_retry_exhausted`、`tool_budget_exceeded` 或 `tool_timeout`，保留其与 HTTP 业务错误的区别。取消单独记录为中止。流式输出开始后遇到不可恢复的故障结束本轮，恢复由 Run 查询处理。
+
+### 7.1 写入结果未知时的核对
+
+草稿写入已经发出后遇到超时、中止或结果失效时，保留原 `operationId` 并停住该动作。运行时用受控服务身份调用拟新增的内部只读接口 `GET /api/internal/agent/operations/{operationId}?action=…`。后端根据可信会话绑定解析主体，并按 `(principal, action, operationId)` 查操作记录。接口只返回该次操作的最小结果引用及可判断的状态，由运行时使用，模型、GUI 和 CLI 均走原有申请或 Run 查询入口。
+
+| 核对结果 | 运行时行为 |
+| --- | --- |
+| 已提交 | 使用结果引用重新读取当前申请版本并补齐原卡。同键同参调用复用原结果 |
+| 暂未查到记录 | SQLite 草稿处理可在预算和权限有效时按原键、原规范化参数重放一次。后端唯一键与业务写入同事务，原请求迟到时仍只有一笔写入。其他副作用按各自的对账规则核实 |
+| 无法确认 | 返回 `operation_outcome_unknown`、`retryable: false` 和下一步 `check_operation`，保留任务与原 Run 引用。用户回来查看时重新核对，继续关联同一逻辑操作 |
+
+新业务意图与技术重试的区分见 §1。相同键收到不同业务参数返回 `idempotency_conflict`。外部签发继续通过既有交易记录对账。
 
 ## 8. 契约验证交付
 
