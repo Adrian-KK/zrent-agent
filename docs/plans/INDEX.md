@@ -11,7 +11,7 @@
 
 | 文件名 | 范围 | 状态 |
 | --- | --- | --- |
-| [phase03-zrent-agent-framework-draft.md](phase03-zrent-agent-framework-draft.md) | OpenAI、主 Agent、只读预约子 Agent、14 个 Tool、10 个 Skill、设施预约与隐私入场 | 待团队确认及联调 |
+| [phase03-zrent-agent-framework-draft.md](phase03-zrent-agent-framework-draft.md) | OpenCode 接入、工具选择与调度、GUI/CLI、业务工作流、断点恢复、只读 A2A 与预约验收。配套 [Tool/API 契约](phase03-tool-api-contracts.md) | 修订版 6，待实现与验收，新增设施赛期范围待确认 |
 
 ## 归档方案
 
