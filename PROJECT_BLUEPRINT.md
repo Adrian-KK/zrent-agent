@@ -1,7 +1,7 @@
 # ZRent Agent 项目开发蓝图
 
 > 创建日期：2026-11-24；最近更新：2026-11-28。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，OpenCode 专用 Agent 执行基线、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)，源码接入与预约扩展细化见 [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md)。  
-> 当前事实：正式应用（React / OpenCode 运行层 / FastAPI）仍待实现；当前仓库可运行代码仍是共享资料（`demo/`）与单租客钱包实验（`experiments/wallet-trial/`）。本次同步的是执行方案文档，不代表功能完成。
+> 当前事实：正式应用（React / OpenCode 运行层 / FastAPI）仍待实现。当前仓库包含共享房源数据（`demo/`）、单租客钱包实验（`experiments/wallet-trial/`）和可独立运行的[本地 RAG 与会话记忆原型](experiments/rag-memory/README.md)。
 
 ## 一、决策点总览
 

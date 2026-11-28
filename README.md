@@ -10,11 +10,12 @@
 > - **[AI 专用架构蓝图（AGENTS.md）](AGENTS.md)**：面向编程 AI Agent 的单文件结构化技术规范（现状真值、安全/隐私硬约束、数据模型、REST 契约、OpenCode 改造规范与测试网验收基准，各类 AI 工具可自动加载）；
 > - **[最新执行方案（Phase 02 · 2026-11-27）](docs/plans/phase02-opencode-dedicated-agent.md)**：OpenCode 专用化工作包（C1–C5）、功能取舍、首批 REST 接口契约、分工排期、超时退出规则与三分钟视频脚本；
 > - **[框架实施细化稿（Phase 03 · 修订版 6）](docs/plans/phase03-zrent-agent-framework-draft.md)**：基于 OpenCode 2.4.1，覆盖 GUI/CLI、业务工作流、14 个工具的场景与预算、写入恢复、只读 A2A 和预约验收。接口见 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)。实现与联调待完成。
+> - **[RAG 与会话记忆实验](experiments/rag-memory/README.md)**：可独立运行的本地检索原型，支持知识引用、会话追问与按账号保存的找房偏好。
 > - **[项目蓝图](PROJECT_BLUEPRINT.md)**：范围、架构摘要、更新日志与待办清单（B01–B08）；
 > - **[业务递进方案（Phase 01）](docs/plans/phase01-progressive-rental-flow.md)**：完整租住状态机与业务对象约束；
 > - **[方案索引](docs/plans/INDEX.md)**：活跃与归档方案总览。  
 >
-> *说明：以下正式应用模块仍是开发目标，当前仓库可运行代码仍是单租客钱包实验（`experiments/wallet-trial/`）与共享房源数据（`demo/`），文档更新不代表功能已完成。*
+> *当前可运行的原型包括单租客钱包实验和本地 RAG 实验。正式 React、OpenCode 与 FastAPI 应用仍待接通，房源数据共用 `demo/`。*
 
 租前场景源于 Zillow 的线上租房申请。停车场景参考麦迪逊市的居民停车资格核验。评价场景参考 RentCafe 的住户评价机制。Demo 使用模拟房源、收入、物业与租约，并在 Concordium 测试网上核验证明。[Zillow 租房申请说明](https://www.zillow.com/rental-manager/rental-applications-faq/) · [麦迪逊市居民停车许可说明](https://www.cityofmadison.com/parking/permits/residential-parking-permits/frequently-asked-questions-for-residential-permits) · [RentCafe 评价机制](https://www.rentcafe.com/help/can-i-trust-reviews-on-rentcafe-yes-heres-why/)
 
@@ -28,7 +29,7 @@
 
 ## 开发与测试进度
 
-更新于 2026 年 11 月 27 日（最近一次实测记录为 11 月 23 日）。11 月 23 日的联调使用同一个浏览器测试钱包和事先签发的模拟凭证。收入、停车、评价各自请求新证明，并由 Concordium 测试网验证服务核验。物业确认和评价发布在本地实验页面完成。
+更新于 2026 年 11 月 28 日。11 月 23 日的钱包联调使用同一个浏览器测试钱包和事先签发的模拟凭证。收入、停车、评价各自请求新证明，并由 Concordium 测试网验证服务核验。物业确认和评价发布在本地实验页面完成。
 
 | 功能 | 已验证 | 正式 Demo 待完成 |
 | --- | --- | --- |
@@ -39,6 +40,7 @@
 | **住户评价** | 入住前被本地流程拦截。此前用真实测试钱包通过社区 16 栋集合核验。加入 E 区后，已用官方密码学库在本地验证 E01 对 18 栋社区名单的集合证明。 | 用 18 栋名单做钱包联调，绑定确认后的评价正文版本并持久化发布 |
 | **社区设施预约与隐私入场** | 已记录设施规则、主 Agent 与预约子 Agent 的分工和入场流程，方案待团队确认。 | 接设施日历、预约和改约、ZK 资格核验以及现场扫码。 |
 | **Agent 身份与授权** | 当前代码未接入 Agent Registry；已有钱包实验逐笔确认与挑战值核对。 | 平台运营单个 Agent，接入测试网注册身份、Agent Card 与后端强制 Badge 核验、调用身份绑定与逐笔 Consent |
+| **本地 RAG 与会话记忆** | 6 项单元测试通过。混合检索在 13 个实验样例中均首位命中，3 个范围外问题均未返回证据。 | OpenCode 工具接入、认证账号绑定与独立评估集 |
 
 [测试网收入凭证登记](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=187f8b1e4cab4089b8f0a14e48adc9314aa563cf61297deffa18c69ba1a19b5c) · [测试网居住凭证登记](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=be8da419235d113cf760806302aa1eeadcc6c29ce2c378eee7abb6959208445e)
 
@@ -62,9 +64,20 @@
 | **证明与验证** `backend/app/zk/` | Concordium Web3 ID、官方测试网验证器。复用实验中的范围/集合规则，执行密码学 + 业务两层校验、一次性挑战防重放及防反复换门槛探测；原始证明不进入模型与普通日志。 |
 | **凭证签发** `backend/app/issuer/` | Concordium Web3 ID Issuer、测试网凭证登记合约。签发模拟收入凭证与物业确认后的居住凭证，追踪交易状态与钱包交付、支持失效处理。 |
 | **Agent 信任** `backend/app/trust/` | Concordium Agent Registry、Agent Card、Badge 核验（MCP/SDK）。后端强制检查登记状态与卡片完整性，绑定受控 Agent Profile；撤销或异常直接阻止受理。 |
-| **共享资料与原型** | 34 套房源与单租客钱包实验供各岗位复用：[共享数据与用例](demo/README.md) · [单租客实验](experiments/wallet-trial/) |
+| **共享资料与原型** | 34 套模拟房源、单租客钱包核验和本地知识检索。[共享数据与用例](demo/README.md) · [单租客钱包实验](experiments/wallet-trial/) · [RAG 与会话记忆实验](experiments/rag-memory/README.md) |
 
 [Concordium 开源签发与验证组件](https://github.com/Concordium/concordium-web3id) · [浏览器钱包及连接库](https://github.com/Concordium/concordium-browser-wallet)
+
+### 运行本地 RAG 实验
+
+在仓库根目录执行下列命令，用 Python 与 SQLite FTS5 运行关键词检索并核对结果引用。混合检索的模型准备和会话续接示例见 [RAG 实验说明](experiments/rag-memory/README.md)。
+
+```sh
+cd experiments/rag-memory
+python -B rag.py index
+python -B rag.py ask "普通停车资格怎么核验"
+python -B -m unittest -v test_rag
+```
 
 ### 功能取舍与赛事对应
 
@@ -90,7 +103,7 @@
 | 日期 | 阶段目标 | 关键通过条件 |
 | --- | --- | --- |
 | **11 月 27 日** | 冻结执行基线 | 最多 2 小时确认技术栈；C 固定 OpenCode 源码并建启动入口；B 发首批接口样例；A、D 核对新版 22,500 凭证字段与钱包；E 建验收清单。 |
-| **11 月 28 日 – 29 日** | 贯通首条真实流程 | ZRent 独立启动，3 个基础工具可用，开发工具被拒；`B02` 真实钱包全链路贯通，`C03` 正确记录 `proof_not_obtained`；并行接登记核验。 |
+| **11 月 28 日 – 29 日** | 贯通首条真实流程 | ZRent 独立启动，查房、房源详情、建预检草稿和查状态可用，开发工具被拒。 `B02` 真实钱包全链路贯通，`C03` 正确记录 `proof_not_obtained`，并行接登记核验。 |
 | **11 月 30 日 – 12 月 1 日** | 信任控制与入住签发 | 受理入口强制核验 Agent Badge、会话与授权；物业确认后测试网现场签发居住凭证且钱包真实收到；验证异常恢复。 |
 | **12 月 2 日 – 3 日** | 居民服务双线接通 | 普通停车与 18 栋在住评价分别接通（独立申请与授权）；未入住、凭证失效与正文变更被拦截；专属停车按早期验证结果决定是否接入。 |
 | **12 月 4 日 – 5 日** | 集成验收与功能冻结 | 并发、幂等、任务恢复与隐私检查通过，补齐最小审计展示；**12 月 5 日晚冻结主线功能**（主线全通后才合入已验证的可选加分项）。 |
