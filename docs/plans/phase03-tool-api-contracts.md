@@ -1,10 +1,10 @@
 # Phase 03 · Tool、REST 与状态契约
 
-**2026-11-28 · 修订版 3 配套设计，待实现。** 适用 [框架细化稿](phase03-zrent-agent-framework-draft.md)。既有收入接口路径沿用 Phase 02。正式业务接口以 FastAPI OpenAPI 和同版本示例为准。SSE 事件与 A2A 适配器各有独立契约。
+**2026-11-28 · 修订版 4 配套设计，待实现。** 适用 [框架细化稿](phase03-zrent-agent-framework-draft.md)。既有收入接口路径沿用 Phase 02。正式业务接口以 FastAPI OpenAPI 和同版本示例为准。SSE 事件与 A2A 适配器各有独立契约。
 
 ## 1. 通用请求与身份
 
-- 所有路径均在 `/api` 下。浏览器使用租客会话与 CSRF 防护；运行时使用服务身份和后端可校验的 ConversationBinding；物业及现场终端分别使用受限角色。
+- 所有产品 API 路径均在 `/api` 下。GUI 使用浏览器会话与 CSRF 防护。CLI 使用受限用户凭据。OpenCode 运行时使用服务身份和后端可校验的 ConversationBinding。物业及现场终端分别使用受限角色。
 - 模型参数不含 `userId/agentId/sessionId/issuer/network/threshold/challenge/consentConfirmed`。服务端拒绝额外字段，不接受模型自行声明的授权。
 - 同一用户可拥有多条 conversation；列表与跨对话查询按可信 userId 归属过滤。`requestId`、`bookingId` 不作为访问令牌，未归属记录统一返回不可访问结果。
 - `Idempotency-Key` 对所有创建、确认及业务写入必填，由前端操作或受控运行时生成，作用域为 `(principal, action, operationId)`。同键同 payload 返回原结果，不同 payload 返回 `idempotency_conflict`。
@@ -121,6 +121,7 @@ Consent 有效期不得超过挑战有效期。已发布/确认的申请不能�
 
 | 方法与路径 | 行为 |
 | --- | --- |
+| `POST /api/conversations` | 按认证用户建立共享会话，服务端关联 OpenCode session，返回可用于两端的 `conversationId` |
 | `POST /api/conversations/{id}/runs` | 以已认证会话提交 `{clientMessageId, text, stream}`，`stream` 默认 true。同一 ID 和消息正文复用原 run，切换传输模式不新建执行。不同正文复用同一 ID 返回 409 |
 | `GET /api/conversations/{id}/runs/{runId}` | 返回本人 run 的状态、已有最终文本、结构化卡片引用与错误码。用于断线与刷新后的恢复 |
 | `POST /api/conversations/{id}/runs/{runId}/cancel` | 幂等请求停止当前轮，校验归属。停止模型和可取消读取，保留已提交业务与独立签发任务 |
@@ -140,7 +141,22 @@ run 状态为 `running` 或终态 `completed`、`waiting`、`failed`、`cancelle
 | 请求 | `queryId, resourceIds, timeMin, timeMax, durationMinutes, timezone`。后端校验范围和白名单，按查询预算控制等待和并发 |
 | 响应 | `queryId, checkedAt, results[]`，每项含 `resourceId, status, intervals[]`。status 为 `ok` 或 `unknown`。区间须有效且位于查询范围内，忽略未请求资源，缺失或无法校验的资源标为 unknown |
 | 任务 | 即时结果或任务分别处理。有 taskId 时在原期限内查询，保留 taskId/contextId 与脱敏调用摘要。终态或期限到达后结束查询 |
-| 降级 | 全部未知用 503。部分失败返回 200 和逐资源状态，UI 标明未核对的部分，仅提供已验证候选。容量来自 SQLite，日历投影中的旧事件只用于提示同步差异 |
+| 降级 | 全部未知用 503。部分失败返回 200 和逐资源状态，GUI 与 CLI 标明未核对的部分，仅提供已验证候选。容量来自 SQLite，日历投影中的旧事件只用于提示同步差异 |
+
+### 4.5 GUI/CLI 接入契约
+
+| 场景 | GUI | CLI |
+| --- | --- | --- |
+| 登录 | 同站账号会话 | 建议用 RFC 8628 设备授权。在浏览器登录并确认终端设备，终端通过受限令牌访问产品接口。[设备授权规范](https://www.rfc-editor.org/rfc/rfc8628.html) |
+| 聊天与恢复 | 使用 Run 的 SSE 与状态查询 | 用同一 Run 接口，默认 JSON，按需 SSE。可按 `conversationId/runId` 恢复 |
+| 查房与申请 | 读房源及本人卡片，展示规则和下一步 | 同一房源及本人状态接口，输出 `requestId`、业务状态和可用确认路径 |
+| 用户确认与出证 | 验证登录归属、版本及 CSRF。用户操作后调用钱包并提交证明 | 打开同站页面并等待结果。CLI 令牌可读本人状态，调用确认、钱包、物业和入场路径时由后端拒绝 |
+
+CLI 登录由认证服务实现。设备授权端点返回 `device_code/user_code/verification_uri/expires_in/interval`，CLI 以 `device_code` 向令牌端点查询并遵守 `interval` 和 `slow_down`。为浏览器确认、过期、拒绝和凭据领取保存服务端状态。设备码和令牌留在认证流程内，终端仅显示用户码和登录地址。凭据只含聊天、房源及本人申请读取权限，使用操作系统凭据存储或本次进程内存。通过 CLI 触发的草稿继续走服务端工具身份与权限检查。
+
+跨端确认链接由后端根据 `cardRef` 生成同站相对路径。CLI 将路径与已配置 GUI 源地址结合，校验路径及目标域后打开。链接携带业务编号，不传 Cookie、Bearer token 或钱包证明。GUI 按当前登录用户读取最新版本，重新展示用途并由用户点击确认。CLI 之后用原 `requestId` 查询，重新连接或换端不会重复提交。
+
+CLI 的 `--json` 输出一个终态 JSON 对象。stderr 用于诊断。业务状态如 `proof_not_obtained` 是已成功读取的结果，保留业务状态和下一步。鉴权、网络和参数故障用非零退出码报告。首版的 `--json` 与 `--stream` 互斥，以保持机器输出稳定。
 
 ## 5. 业务对象与数据库约束
 

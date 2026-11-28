@@ -9,7 +9,7 @@
 > - **[第一阶段开发入口](#第一阶段开发入口)**：四组任务、代码目录、测试记录和交付时间；
 > - **[AI 专用架构蓝图（AGENTS.md）](AGENTS.md)**：面向编程 AI Agent 的单文件结构化技术规范（现状真值、安全/隐私硬约束、数据模型、REST 契约、OpenCode 改造规范与测试网验收基准，各类 AI 工具可自动加载）；
 > - **[最新执行方案（Phase 02 · 2026-11-27）](docs/plans/phase02-opencode-dedicated-agent.md)**：OpenCode 专用化工作包（C1–C5）、功能取舍、首批 REST 接口契约、分工排期、超时退出规则与三分钟视频脚本；
-> - **[框架实施细化稿（Phase 03 · 修订版 3）](docs/plans/phase03-zrent-agent-framework-draft.md)**：基于 OpenCode 2.4.1 源码与生产级 Agent 开发参考，细化流式/非流式对话、会话恢复、14 个 Tool、只读 A2A、预约事务与分层验收。接口见 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)。实现与联调待完成。
+> - **[框架实施细化稿（Phase 03 · 修订版 4）](docs/plans/phase03-zrent-agent-framework-draft.md)**：以 OpenCode 2.4.1 源码为基础，细化 GUI/CLI、开发约定、对话恢复、14 个 Tool、只读 A2A、预约事务与分层验收。接口见 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)。实现与联调待完成。
 > - **[项目蓝图](PROJECT_BLUEPRINT.md)**：范围、架构摘要、更新日志与待办清单（B01–B08）；
 > - **[业务递进方案（Phase 01）](docs/plans/phase01-progressive-rental-flow.md)**：完整租住状态机与业务对象约束；
 > - **[方案索引](docs/plans/INDEX.md)**：活跃与归档方案总览。  
@@ -56,6 +56,7 @@
 | 模块 | 选用的技术与职责 |
 | --- | --- |
 | **前端** `frontend/src/pages/`、`wallet/` | React、TypeScript、Vite、CSS Modules、Concordium 浏览器钱包。负责房源本地试算、聊天、逐笔确认、钱包唤起、简洁物业确认页、停车与评价页面。 |
+| **终端入口（规划）** `frontend/cli/` | 独立 ZRent TypeScript CLI，支持查房、聊天、查申请及打开 GUI 确认页。两端共用 API 与状态契约。[双端开发入口](frontend/README.md) |
 | **专用 Agent 运行层**（OpenCode C1–C5） | 基于固定提交的 OpenCode 源码（TypeScript）轻改装：ZRent 独立启动入口、默认 Agent 与模型、源码内置租房工具（禁用 Shell / 文件修改 / Code Mode）、租住任务暂停恢复与输出脱敏。 |
 | **业务与数据** `backend/app/business/`、`db/`、`audit/` | Python、FastAPI、SQLite。管理房源与规则卡快照、申请状态机、逐笔 Consent、`operationId` 幂等、受限物业接口及最小脱敏审计记录。首批接口契约见 [Phase 02 第六章](docs/plans/phase02-opencode-dedicated-agent.md#六最小数据与接口契约)。 |
 | **证明与验证** `backend/app/zk/` | Concordium Web3 ID、官方测试网验证器。复用实验中的范围/集合规则，执行密码学 + 业务两层校验、一次性挑战防重放及防反复换门槛探测；原始证明不进入模型与普通日志。 |
