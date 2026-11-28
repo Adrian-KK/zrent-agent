@@ -140,6 +140,7 @@ python -B experiments/wallet-trial/trial.py
 | --- | --- | --- | --- |
 | 01 | 同版递进接通预检、物业入住、签发、停车、评价及 Agent 信任（业务基线） | 已规划，功能待实现；不因文档提交标为完成 | [Phase 01](docs/plans/phase01-progressive-rental-flow.md) |
 | 02 | 基于 OpenCode 轻改装的专用 Agent（C1–C5）、首批接口契约、11/27–12/9 排期与退出规则（执行基线） | 已规划，待启动验证与实现；不因文档提交标为完成 | [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) |
+| 03 | 六人岗位、2～3 天联调一次、目录责任与放行条件 | 执行方案，待认领和实施 | [Phase 03](docs/plans/phase03-six-person-delivery.md) |
 
 ## 九、文档导航
 
