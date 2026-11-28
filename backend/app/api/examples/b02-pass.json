@@ -1,0 +1,33 @@
+{
+  "contractVersion": "2026-11-28.s1",
+  "description": "GET /api/requests/{id} after B02 ($20,700 threshold) passes two-layer Concordium ZK verification with $22,500 credential",
+  "response": {
+    "ok": true,
+    "contractVersion": "2026-11-28.s1",
+    "requestId": "req_example_b02",
+    "version": 3,
+    "action": "income_precheck",
+    "proofStatus": "verified",
+    "businessStatus": "completed",
+    "calendarSyncStatus": "not_applicable",
+    "waitReason": "none",
+    "nextAction": "wait_property",
+    "cardRef": {
+      "kind": "request",
+      "id": "req_example_b02"
+    },
+    "verificationUrl": "/verify/req_example_b02",
+    "data": {
+      "roomId": "B02",
+      "roomName": "河畔公寓 · 两居室",
+      "monthlyRent": 6900,
+      "minimumMonthlyIncome": 20700,
+      "currency": "USD",
+      "ruleVersion": "zrent-harbor-2026-11-28",
+      "expiresAt": "2026-11-28T10:30:00+00:00",
+      "verifiedAt": "2026-11-28T10:02:15+00:00",
+      "receiptId": "rcpt_example_b02",
+      "blockHash": "0xexample_testnet_block_hash"
+    }
+  }
+}

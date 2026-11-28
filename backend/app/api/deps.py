@@ -1,0 +1,58 @@
+"""Trusted caller authentication and ConversationBinding resolution."""
+import uuid
+from fastapi import Header, Request
+
+from app.business.contracts import NextAction
+from app.business.service import CallerContext, DomainError, ZRentService
+
+
+def get_service(request: Request) -> ZRentService:
+    return request.app.state.zrent_service
+
+
+def resolve_caller(
+    request: Request,
+    x_zrent_user_id: str | None = Header(default=None),
+    x_zrent_service_token: str | None = Header(default=None),
+    x_zrent_runtime_session_id: str | None = Header(default=None),
+    x_trace_id: str | None = Header(default=None),
+) -> CallerContext:
+    svc = get_service(request)
+    trace_id = x_trace_id or f"trc_{uuid.uuid4().hex[:12]}"
+
+    # Path A: Trusted OpenCode / Agent runtime using service token + ConversationBinding
+    if x_zrent_service_token is not None:
+        if x_zrent_service_token != svc.settings.zrent_service_token:
+            raise DomainError(401, "unauthenticated", "无效的服务端认证凭据。")
+        if not x_zrent_runtime_session_id:
+            raise DomainError(401, "unauthenticated", "Agent 调用必须携带有效的运行时会话绑定。")
+        binding = svc.resolve_runtime_session(x_zrent_runtime_session_id)
+        if not binding:
+            raise DomainError(401, "unauthenticated", "未找到有效的 ConversationBinding 会话绑定。")
+        return CallerContext(
+            actor_type="agent",
+            user_id=binding["user_id"],
+            principal=f"agent:{binding['agent_profile_id']}:user:{binding['user_id']}",
+            agent_profile_id=binding["agent_profile_id"],
+            conversation_id=binding["conversation_id"],
+            runtime_session_id=binding["runtime_session_id"],
+            trace_id=trace_id,
+        )
+
+    # Path B: Authenticated renter GUI/CLI session
+    if x_zrent_user_id and x_zrent_user_id.strip():
+        uid = x_zrent_user_id.strip()
+        return CallerContext(
+            actor_type="renter",
+            user_id=uid,
+            principal=f"renter:{uid}",
+            agent_profile_id=svc.settings.zrent_default_agent_profile_id,
+            trace_id=trace_id,
+        )
+
+    raise DomainError(
+        401,
+        "unauthenticated",
+        "未登录或缺少可信身份凭据。",
+        next_action=NextAction.none,
+    )

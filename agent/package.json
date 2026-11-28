@@ -1,0 +1,11 @@
+{
+  "name": "zrent-agent-runtime",
+  "version": "0.1.0-s1",
+  "private": true,
+  "type": "module",
+  "description": "ZRent S1 dedicated Agent runtime (aligned with OpenCode 2.4.1 commit 59af60fb)",
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "verify": "node src/bootstrap.ts --self-check"
+  }
+}

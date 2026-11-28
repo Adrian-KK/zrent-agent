@@ -1,0 +1,49 @@
+﻿diff --git a/packages/core/src/plugin/internal.ts b/packages/core/src/plugin/internal.ts
+index ca9ae52..d0afecc 100644
+--- a/packages/core/src/plugin/internal.ts
++++ b/packages/core/src/plugin/internal.ts
+@@ -133,6 +133,7 @@ import { VcsGitPlugin } from "./vcs/git.js"
+ import { VerbosityPlugin } from "./verbosity.js"
+ import { WarmingPlugin } from "./warming.js"
+ import { WellKnownPlugin } from "../wellknown/plugin.js"
++import { ZRentPlugin } from "../zrent/plugin.js"
+ 
+ const nodes = [
+   Agent.node,
+@@ -280,6 +281,23 @@ const post = [
+   ConfigPolicyPlugin.Plugin,
+ ] as const satisfies readonly InternalPlugin[]
+ 
++const zrentPre = [
++  ToolInputRepairPlugin.Plugin,
++  ZRentPlugin.AgentPlugin,
++  ZRentPlugin.SkillsPlugin,
++  ModelsDevPlugin,
++  ...ProviderPlugins,
++  SkillTool.Plugin,
++  ZRentPlugin.ToolsPlugin,
++  ZRentPlugin.GuardPlugin,
++] as const satisfies readonly InternalPlugin[]
++
++const zrentPost = [
++  // Workspace discovery (ConfigInstructionPlugin / ConfigSkillPlugin / ConfigCompatibilityPlugin / BrowserPlugin)
++  // is intentionally omitted in ZRENT_MODE=1 so AGENTS.md and coding skills are never scanned or injected.
++  DynamicProviderPlugin,
++] as const satisfies readonly InternalPlugin[]
++
+ // Repository config must not switch off policy enforcement or the Console connection that delivers
+ // organization statements, so plugin remove operations skip these IDs.
+ export const guarded: ReadonlySet<string> = new Set([OpencodePlugin.id, ConfigPolicyPlugin.Plugin.id])
+@@ -305,6 +323,12 @@ export const list = Effect.fn("PluginInternal.list")(function* () {
+           source: { type: "builtin" },
+         }) satisfies Generation,
+     )
++  if (ZRentPlugin.isZRentMode()) {
++    return {
++      pre: resolve(zrentPre),
++      post: resolve(zrentPost),
++    }
++  }
+   return {
+     pre: resolve(pre),
+     post: resolve(post),

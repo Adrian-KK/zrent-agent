@@ -1,0 +1,37 @@
+"""Centralized typed configuration for ZRent FastAPI backend."""
+from pathlib import Path
+from typing import Literal
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_ROOMS_PATH = REPO_ROOT / "demo" / "rooms.json"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    zrent_db_path: str = str(REPO_ROOT / "backend" / "zrent_s1.db")
+    zrent_rooms_path: str = str(DEFAULT_ROOMS_PATH)
+    zrent_service_token: str = "zrent-dev-service-token-change-me"
+    zrent_concordium_verifier_url: str = "https://web3id-verifier.testnet.concordium.com/v0/verify"
+    zrent_concordium_network: str = "testnet"
+    zrent_enable_facilities: bool = False
+    zrent_enable_site_access: bool = False
+    zrent_challenge_ttl_seconds: int = 600
+    zrent_request_ttl_seconds: int = 1800
+    zrent_probing_max_distinct_rooms_per_hour: int = 10
+    zrent_agent_badge_mode: Literal["active", "revoked", "card_hash_mismatch", "registry_unavailable"] = "active"
+    zrent_default_agent_profile_id: str = "zrent-agent-v1"
+    zrent_contract_version: str = "2026-11-28.s1"
+    zrent_cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:3000,http://127.0.0.1:3000"
+    )
+
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.zrent_cors_origins.split(",") if o.strip()]

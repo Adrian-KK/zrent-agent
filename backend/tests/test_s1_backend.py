@@ -1,0 +1,681 @@
+"""Comprehensive S1 acceptance & contract tests for ZRent FastAPI + SQLite backend."""
+from concurrent.futures import ThreadPoolExecutor
+import sqlite3
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.config import Settings
+from app.main import create_app
+from app.trust.badge import AgentBadgeGate
+from app.zk.verifier import (
+    CryptoVerificationRejectedError,
+    VerifierUnavailableError,
+)
+
+
+FAKE_CRED_ID = "did:ccd:testnet:sci:13117:0/credentialEntry/" + "a" * 64
+
+
+class FakeVerifier:
+    def __init__(self, mode: str = "ok") -> None:
+        self.mode = mode
+        self.calls: list[dict[str, Any]] = []
+
+    def verify(self, presentation: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(presentation)
+        if self.mode == "unavailable":
+            raise VerifierUnavailableError("simulated 503")
+        if self.mode == "crypto_reject":
+            raise CryptoVerificationRejectedError("invalid signature")
+        if self.mode == "wrong_registry":
+            return {
+                "challenge": presentation["presentationContext"],
+                "block": "0xblock_bad",
+                "credentialStatements": [
+                    {
+                        "id": "did:ccd:testnet:sci:99999:0/credentialEntry/" + "b" * 64,
+                        "type": ["SimulatedMonthlyIncome"],
+                        "statement": presentation["requestedStatement"],
+                    }
+                ],
+            }
+        return {
+            "challenge": presentation["presentationContext"],
+            "block": "0xblock_testnet_001",
+            "credentialStatements": [
+                {
+                    "id": FAKE_CRED_ID,
+                    "type": ["SimulatedMonthlyIncome"],
+                    "statement": presentation["requestedStatement"],
+                }
+            ],
+        }
+
+
+def make_client(
+    tmp_path: Path,
+    *,
+    verifier: FakeVerifier | None = None,
+    badge_mode: str = "active",
+    challenge_ttl: int = 600,
+    request_ttl: int = 1800,
+    probing_limit: int = 10,
+) -> tuple[TestClient, Path, FakeVerifier]:
+    db_file = tmp_path / "test_zrent.db"
+    cfg = Settings(
+        zrent_db_path=str(db_file),
+        zrent_service_token="test-svc-token",
+        zrent_challenge_ttl_seconds=challenge_ttl,
+        zrent_request_ttl_seconds=request_ttl,
+        zrent_probing_max_distinct_rooms_per_hour=probing_limit,
+        zrent_agent_badge_mode=badge_mode,  # type: ignore[arg-type]
+    )
+    zk = verifier or FakeVerifier()
+    gate = AgentBadgeGate(mode=badge_mode)  # type: ignore[arg-type]
+    app = create_app(settings=cfg, verifier=zk, badge_gate=gate)
+    return TestClient(app), db_file, zk
+
+
+def test_catalog_layout_7_enum_and_floor_skips_villas(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+
+    # Health check confirms both facilities & site access flags off by default (Decision 8B)
+    h = client.get("/health").json()
+    assert h["ok"] is True
+    assert h["facilitiesEnabled"] is False
+    assert h["siteAccessEnabled"] is False
+    assert h["roomsLoaded"] == 34
+
+    # Decision 1A: flat layout finds C03 directly
+    r_flat = client.get("/api/rooms", params={"layout": "flat", "limit": 10})
+    assert r_flat.status_code == 200
+    flat_ids = {item["roomId"] for item in r_flat.json()["items"]}
+    assert "C03" in flat_ids
+
+    # Decision 1A: villa layout returns E01 and E02
+    r_villa = client.get("/api/rooms", params={"layout": "villa", "limit": 10})
+    assert r_villa.status_code == 200
+    assert {item["roomId"] for item in r_villa.json()["items"]} == {"E01", "E02"}
+
+    # Decision 1A: floor filter excludes villas (no floor field)
+    r_floor = client.get("/api/rooms", params={"floorMin": 1, "limit": 50})
+    assert r_floor.status_code == 200
+    floor_ids = {item["roomId"] for item in r_floor.json()["items"]}
+    assert "E01" not in floor_ids
+    assert "E02" not in floor_ids
+    assert len(floor_ids) == 32
+
+    # Room detail returns official threshold
+    b02 = client.get("/api/rooms/B02")
+    assert b02.status_code == 200
+    assert b02.json()["room"]["minimumMonthlyIncome"] == 20700
+
+
+def test_b02_positive_full_lifecycle_and_replay_protection(tmp_path: Path) -> None:
+    client, db_file, zk = make_client(tmp_path)
+
+    # 1. Create renter conversation binding
+    conv = client.post(
+        "/api/conversations",
+        headers={"X-ZRent-User-Id": "alice"},
+        json={"runtimeSessionId": "rts_alice_1"},
+    )
+    assert conv.status_code == 201
+
+    # 2. Agent creates income precheck draft for B02 with Idempotency-Key
+    agent_headers = {
+        "X-ZRent-Service-Token": "test-svc-token",
+        "X-ZRent-Runtime-Session-Id": "rts_alice_1",
+        "Idempotency-Key": "op_b02_001",
+    }
+    draft1 = client.post(
+        "/api/requests",
+        headers=agent_headers,
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    )
+    assert draft1.status_code == 201
+    d1 = draft1.json()
+    req_id = d1["requestId"]
+    assert d1["proofStatus"] == "not_started"
+    assert d1["businessStatus"] == "awaiting_confirmation"
+    assert d1["waitReason"] == "waiting_user"
+    assert d1["nextAction"] == "open_confirm_card"
+    assert d1["data"]["minimumMonthlyIncome"] == 20700
+
+    # 3. Same operationId + same payload returns exact same requestId (200)
+    draft_retry = client.post(
+        "/api/requests",
+        headers=agent_headers,
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    )
+    assert draft_retry.status_code == 200
+    assert draft_retry.json()["requestId"] == req_id
+
+    # 4. Same operationId + different payload -> 409 idempotency_conflict
+    conflict = client.post(
+        "/api/requests",
+        headers=agent_headers,
+        json={"action": "income_precheck", "target": {"roomId": "C03"}},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "idempotency_conflict"
+
+    # 5. Agent is forbidden from signing Consent or fetching challenge or submitting presentation
+    agent_consent = client.post(
+        f"/api/requests/{req_id}/consent",
+        headers=agent_headers,
+        json={"expectedVersion": 1},
+    )
+    assert agent_consent.status_code == 403
+    assert client.get(f"/api/requests/{req_id}/proof-request", headers=agent_headers).status_code == 403
+
+    # 6. Renter records explicit Consent on authenticated page
+    renter_headers = {"X-ZRent-User-Id": "alice"}
+    consent = client.post(
+        f"/api/requests/{req_id}/consent",
+        headers={**renter_headers, "Idempotency-Key": "cns_b02_001"},
+        json={"expectedVersion": 1},
+    )
+    assert consent.status_code == 200
+    assert consent.json()["version"] == 2
+    assert consent.json()["proofStatus"] == "awaiting_proof"
+    assert consent.json()["waitReason"] == "waiting_wallet"
+    assert consent.json()["nextAction"] == "open_wallet"
+
+    # 7. Proof-request is read-only and never regenerates challenge on refresh
+    pr1 = client.get(f"/api/requests/{req_id}/proof-request", headers=renter_headers)
+    pr2 = client.get(f"/api/requests/{req_id}/proof-request", headers=renter_headers)
+    assert pr1.status_code == 200 and pr2.status_code == 200
+    assert pr1.json()["challenge"] == pr2.json()["challenge"]
+    assert pr1.json()["statement"]["lower"] == 20700
+
+    # 8. Renter submits raw presentation directly -> verified
+    raw_secret_marker = "RAW_ZK_PROOF_SECRET_SHOULD_NEVER_LEAK"
+    submit = client.post(
+        f"/api/requests/{req_id}/presentation",
+        headers=renter_headers,
+        json={
+            "outcome": "presentation",
+            "presentation": {
+                "presentationContext": pr1.json()["challenge"],
+                "requestedStatement": [pr1.json()["statement"]],
+                "proofBlob": raw_secret_marker,
+            },
+        },
+    )
+    assert submit.status_code == 200
+    body = submit.json()
+    assert body["proofStatus"] == "verified"
+    assert body["businessStatus"] == "completed"
+    assert body["waitReason"] == "none"
+    assert body["nextAction"] == "wait_property"
+    assert raw_secret_marker not in str(body)
+
+    # 9. Replay of the same challenge is rejected
+    replay = client.post(
+        f"/api/requests/{req_id}/presentation",
+        headers=renter_headers,
+        json={
+            "outcome": "presentation",
+            "presentation": {
+                "presentationContext": pr1.json()["challenge"],
+                "requestedStatement": [pr1.json()["statement"]],
+            },
+        },
+    )
+    assert replay.status_code == 409
+    assert replay.json()["error"]["code"] == "challenge_already_consumed"
+
+    # 10. Agent can read minimal status safely & audit table never stores raw proof
+    status_resp = client.get(f"/api/requests/{req_id}", headers=agent_headers)
+    assert status_resp.status_code == 200
+    assert status_resp.json()["proofStatus"] == "verified"
+    assert "challenge" not in status_resp.text
+    assert raw_secret_marker not in status_resp.text
+
+    conn = sqlite3.connect(db_file)
+    audit_dump = str(conn.execute("SELECT * FROM audit_events").fetchall())
+    conn.close()
+    assert raw_secret_marker not in audit_dump
+
+
+def test_c03_proof_not_obtained_user_cancelled_and_service_error(tmp_path: Path) -> None:
+    zk = FakeVerifier()
+    client, _, _ = make_client(tmp_path, verifier=zk)
+    renter = {"X-ZRent-User-Id": "alice"}
+
+    # C03 proof_not_obtained
+    r1 = client.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_c03"},
+        json={"action": "income_precheck", "target": {"roomId": "C03"}},
+    ).json()
+    req_c03 = r1["requestId"]
+    client.post(
+        f"/api/requests/{req_c03}/consent",
+        headers={**renter, "Idempotency-Key": "cns_c03"},
+        json={"expectedVersion": 1},
+    )
+    res_c03 = client.post(
+        f"/api/requests/{req_c03}/presentation",
+        headers=renter,
+        json={"outcome": "proof_not_obtained"},
+    )
+    assert res_c03.status_code == 200
+    assert res_c03.json()["proofStatus"] == "proof_not_obtained"
+    assert res_c03.json()["nextAction"] == "choose_another_room"
+
+    # User cancelled preserves challenge for retry
+    r2 = client.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_b02_cancel"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    ).json()
+    req_cancel = r2["requestId"]
+    client.post(
+        f"/api/requests/{req_cancel}/consent",
+        headers={**renter, "Idempotency-Key": "cns_cancel"},
+        json={"expectedVersion": 1},
+    )
+    cancelled = client.post(
+        f"/api/requests/{req_cancel}/presentation",
+        headers=renter,
+        json={"outcome": "user_cancelled"},
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["proofStatus"] == "user_cancelled"
+    assert cancelled.json()["nextAction"] == "open_wallet"
+    assert client.get(f"/api/requests/{req_cancel}/proof-request", headers=renter).status_code == 200
+
+    # Verifier 503 returns service_error and keeps challenge unconsumed
+    zk.mode = "unavailable"
+    pr = client.get(f"/api/requests/{req_cancel}/proof-request", headers=renter).json()
+    err503 = client.post(
+        f"/api/requests/{req_cancel}/presentation",
+        headers=renter,
+        json={
+            "outcome": "presentation",
+            "presentation": {
+                "presentationContext": pr["challenge"],
+                "requestedStatement": [pr["statement"]],
+            },
+        },
+    )
+    assert err503.status_code == 503
+    assert err503.json()["error"]["code"] == "verifier_unavailable"
+    assert client.get(f"/api/requests/{req_cancel}/proof-request", headers=renter).status_code == 200
+
+
+def test_cross_renter_isolation_forbidden_fields_and_badge_gate(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+
+    # Alice creates B02 draft
+    alice_req = client.post(
+        "/api/requests",
+        headers={"X-ZRent-User-Id": "alice", "Idempotency-Key": "op_alice_1"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    ).json()["requestId"]
+
+    # Bob cannot read, consent, or fetch proof-request -> uniform 404 not_found_or_not_owned
+    bob = {"X-ZRent-User-Id": "bob"}
+    r_bob = client.get(f"/api/requests/{alice_req}", headers=bob)
+    assert r_bob.status_code == 404
+    assert r_bob.json()["error"]["code"] == "not_found_or_not_owned"
+    assert client.get("/api/requests", headers=bob).json()["items"] == []
+
+    # Multi-select types[] (Decision 3 finalized) works cleanly
+    r_multi = client.get(
+        "/api/requests",
+        headers={"X-ZRent-User-Id": "alice"},
+        params=[("type", "income_precheck"), ("type", "facility_booking")],
+    )
+    assert r_multi.status_code == 200
+    assert len(r_multi.json()["items"]) == 1
+
+    # Forbidden extra fields (userId / threshold) rejected with 422
+    bad_extra = client.post(
+        "/api/requests",
+        headers={"X-ZRent-User-Id": "alice", "Idempotency-Key": "op_bad"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}, "userId": "bob"},
+    )
+    assert bad_extra.status_code == 422
+    assert bad_extra.json()["error"]["code"] == "invalid_input"
+
+    bad_target_extra = client.post(
+        "/api/requests",
+        headers={"X-ZRent-User-Id": "alice", "Idempotency-Key": "op_bad_2"},
+        json={"action": "income_precheck", "target": {"roomId": "B02", "threshold": 1}},
+    )
+    assert bad_target_extra.status_code == 422
+
+    # Revoked Agent Badge blocks agent writes (403 agent_untrusted)
+    client_revoked, _, _ = make_client(tmp_path / "revoked", badge_mode="revoked")
+    client_revoked.post(
+        "/api/conversations",
+        headers={"X-ZRent-User-Id": "alice"},
+        json={"runtimeSessionId": "rts_rev"},
+    )
+    r_rev = client_revoked.post(
+        "/api/requests",
+        headers={
+            "X-ZRent-Service-Token": "test-svc-token",
+            "X-ZRent-Runtime-Session-Id": "rts_rev",
+            "Idempotency-Key": "op_rev",
+        },
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    )
+    assert r_rev.status_code == 403
+    assert r_rev.json()["error"]["code"] == "agent_untrusted"
+
+
+def test_wrong_registry_rejected_and_internal_operation_reconciliation(tmp_path: Path) -> None:
+    zk = FakeVerifier(mode="wrong_registry")
+    client, _, _ = make_client(tmp_path, verifier=zk)
+
+    client.post(
+        "/api/conversations",
+        headers={"X-ZRent-User-Id": "alice"},
+        json={"runtimeSessionId": "rts_reconcile"},
+    )
+    agent_headers = {
+        "X-ZRent-Service-Token": "test-svc-token",
+        "X-ZRent-Runtime-Session-Id": "rts_reconcile",
+    }
+    draft = client.post(
+        "/api/requests",
+        headers={**agent_headers, "Idempotency-Key": "op_reconcile_1"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    ).json()
+    req_id = draft["requestId"]
+
+    # Internal operation lookup finds committed write
+    lookup = client.get(
+        "/api/internal/agent/operations/op_reconcile_1",
+        params={"action": "income_precheck"},
+        headers=agent_headers,
+    )
+    assert lookup.status_code == 200
+    assert lookup.json()["found"] is True
+    assert lookup.json()["resourceId"] == req_id
+
+    # Layer 2 business check rejects wrong registry sci:99999
+    renter = {"X-ZRent-User-Id": "alice"}
+    client.post(
+        f"/api/requests/{req_id}/consent",
+        headers={**renter, "Idempotency-Key": "cns_wr"},
+        json={"expectedVersion": 1},
+    )
+    pr = client.get(f"/api/requests/{req_id}/proof-request", headers=renter).json()
+    rejected = client.post(
+        f"/api/requests/{req_id}/presentation",
+        headers=renter,
+        json={
+            "outcome": "presentation",
+            "presentation": {
+                "presentationContext": pr["challenge"],
+                "requestedStatement": [pr["statement"]],
+            },
+        },
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["proofStatus"] == "verification_failed"
+    assert rejected.json()["businessStatus"] == "failed"
+
+
+def test_cors_preflight_allows_local_frontend(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+    resp = client.options(
+        "/api/rooms",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "X-ZRent-User-Id,Idempotency-Key",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_equal_to_threshold_and_mismatched_statement_boundary(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+    renter = {"X-ZRent-User-Id": "alice"}
+
+    # Exact lower == 20700 passes
+    req1 = client.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_eq_1"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    ).json()["requestId"]
+    client.post(
+        f"/api/requests/{req1}/consent",
+        headers={**renter, "Idempotency-Key": "cns_eq_1"},
+        json={"expectedVersion": 1},
+    )
+    pr1 = client.get(f"/api/requests/{req1}/proof-request", headers=renter).json()
+    assert pr1["statement"]["lower"] == 20700
+    ok_res = client.post(
+        f"/api/requests/{req1}/presentation",
+        headers=renter,
+        json={
+            "outcome": "presentation",
+            "presentation": {
+                "presentationContext": pr1["challenge"],
+                "requestedStatement": [pr1["statement"]],
+            },
+        },
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["proofStatus"] == "verified"
+
+    # Tampered lower == 20699 fails Layer 2 business check
+    req2 = client.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_eq_2"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    ).json()["requestId"]
+    client.post(
+        f"/api/requests/{req2}/consent",
+        headers={**renter, "Idempotency-Key": "cns_eq_2"},
+        json={"expectedVersion": 1},
+    )
+    pr2 = client.get(f"/api/requests/{req2}/proof-request", headers=renter).json()
+    tampered_stmt = {**pr2["statement"], "lower": 20699}
+    bad_res = client.post(
+        f"/api/requests/{req2}/presentation",
+        headers=renter,
+        json={
+            "outcome": "presentation",
+            "presentation": {
+                "presentationContext": pr2["challenge"],
+                "requestedStatement": [tampered_stmt],
+            },
+        },
+    )
+    assert bad_res.status_code == 200
+    assert bad_res.json()["proofStatus"] == "verification_failed"
+    assert bad_res.json()["businessStatus"] == "failed"
+
+
+def test_request_and_challenge_expiration_returns_410(tmp_path: Path) -> None:
+    # 1. Expired draft request -> consent returns 410 request_expired
+    client_exp_req, _, _ = make_client(tmp_path / "exp_req", request_ttl=-1)
+    renter = {"X-ZRent-User-Id": "alice"}
+    req_id = client_exp_req.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_exp_1"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    ).json()["requestId"]
+    c_resp = client_exp_req.post(
+        f"/api/requests/{req_id}/consent",
+        headers={**renter, "Idempotency-Key": "cns_exp_1"},
+        json={"expectedVersion": 1},
+    )
+    assert c_resp.status_code == 410
+    assert c_resp.json()["error"]["code"] == "request_expired"
+
+    # 2. Expired challenge -> proof-request & presentation return 410 request_expired
+    client_exp_ch, _, _ = make_client(tmp_path / "exp_ch", challenge_ttl=-1)
+    req_id2 = client_exp_ch.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_exp_2"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    ).json()["requestId"]
+    client_exp_ch.post(
+        f"/api/requests/{req_id2}/consent",
+        headers={**renter, "Idempotency-Key": "cns_exp_2"},
+        json={"expectedVersion": 1},
+    )
+    pr_exp = client_exp_ch.get(f"/api/requests/{req_id2}/proof-request", headers=renter)
+    assert pr_exp.status_code == 410
+    assert pr_exp.json()["error"]["code"] == "request_expired"
+
+    sub_exp = client_exp_ch.post(
+        f"/api/requests/{req_id2}/presentation",
+        headers=renter,
+        json={
+            "outcome": "presentation",
+            "presentation": {"presentationContext": "deadbeef", "requestedStatement": []},
+        },
+    )
+    assert sub_exp.status_code == 410
+    assert sub_exp.json()["error"]["code"] == "request_expired"
+
+
+def test_stale_version_and_probing_rate_limit_429(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path, probing_limit=2)
+    renter = {"X-ZRent-User-Id": "alice"}
+
+    # Stale version rejected with 409
+    req1 = client.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_sv_1"},
+        json={"action": "income_precheck", "target": {"roomId": "B02"}},
+    ).json()["requestId"]
+    stale = client.post(
+        f"/api/requests/{req1}/consent",
+        headers={**renter, "Idempotency-Key": "cns_sv_bad"},
+        json={"expectedVersion": 99},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "stale_version"
+
+    # Second distinct room allowed (reaches limit=2)
+    r2 = client.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_sv_2"},
+        json={"action": "income_precheck", "target": {"roomId": "C03"}},
+    )
+    assert r2.status_code == 201
+
+    # Third distinct room triggers 429 anti-probing rate limit
+    r3 = client.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_sv_3"},
+        json={"action": "income_precheck", "target": {"roomId": "A02"}},
+    )
+    assert r3.status_code == 429
+    assert r3.json()["error"]["code"] == "rate_limited"
+
+
+def test_conversation_run_concurrency_lock_and_cancel(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+    renter = {"X-ZRent-User-Id": "alice"}
+
+    conv_id = client.post("/api/conversations", headers=renter, json={}).json()["conversationId"]
+
+    # First run starts (201 running)
+    r1 = client.post(
+        f"/api/conversations/{conv_id}/runs",
+        headers=renter,
+        json={"clientMessageId": "msg_1", "text": "查一下 B02", "stream": False},
+    )
+    assert r1.status_code == 201
+    run_id = r1.json()["runId"]
+    assert r1.json()["status"] == "running"
+
+    # Retrying exact same clientMessageId while running -> 202 with same runId
+    r1_retry = client.post(
+        f"/api/conversations/{conv_id}/runs",
+        headers=renter,
+        json={"clientMessageId": "msg_1", "text": "查一下 B02", "stream": False},
+    )
+    assert r1_retry.status_code == 202
+    assert r1_retry.json()["runId"] == run_id
+
+    # Same clientMessageId with different text -> 409 idempotency_conflict
+    r1_conflict = client.post(
+        f"/api/conversations/{conv_id}/runs",
+        headers=renter,
+        json={"clientMessageId": "msg_1", "text": "查一下 C03", "stream": False},
+    )
+    assert r1_conflict.status_code == 409
+    assert r1_conflict.json()["error"]["code"] == "idempotency_conflict"
+
+    # New message while run_1 is active -> 409 run_in_progress
+    r2 = client.post(
+        f"/api/conversations/{conv_id}/runs",
+        headers=renter,
+        json={"clientMessageId": "msg_2", "text": "帮我预检", "stream": False},
+    )
+    assert r2.status_code == 409
+    assert r2.json()["error"]["code"] == "run_in_progress"
+
+    # Cancel run_1 -> allows msg_2 to start cleanly
+    cancelled = client.post(f"/api/conversations/{conv_id}/runs/{run_id}/cancel", headers=renter)
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+
+    r2_ok = client.post(
+        f"/api/conversations/{conv_id}/runs",
+        headers=renter,
+        json={"clientMessageId": "msg_2", "text": "帮我预检", "stream": False},
+    )
+    assert r2_ok.status_code == 201
+
+
+def test_restart_persistence_and_concurrent_idempotent_writes(tmp_path: Path) -> None:
+    db_file = tmp_path / "persist_concurrent.db"
+    cfg = Settings(zrent_db_path=str(db_file), zrent_service_token="test-svc-token")
+    app1 = create_app(settings=cfg, verifier=FakeVerifier())
+    client1 = TestClient(app1)
+    renter = {"X-ZRent-User-Id": "alice"}
+
+    # 8 concurrent threads race with the exact same Idempotency-Key
+    def fire(_idx: int) -> tuple[int, str]:
+        resp = client1.post(
+            "/api/requests",
+            headers={**renter, "Idempotency-Key": "op_race_same_key"},
+            json={"action": "income_precheck", "target": {"roomId": "B02"}},
+        )
+        return resp.status_code, resp.json()["requestId"]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(fire, range(8)))
+
+    request_ids = {rid for _, rid in results}
+    statuses = [code for code, _ in results]
+    assert len(request_ids) == 1
+    assert statuses.count(201) == 1
+    assert statuses.count(200) == 7
+    only_request_id = next(iter(request_ids))
+
+    # Simulate process restart: brand-new app instance reading the same SQLite file
+    app2 = create_app(settings=cfg, verifier=FakeVerifier())
+    client2 = TestClient(app2)
+    recovered = client2.get(f"/api/requests/{only_request_id}", headers=renter)
+    assert recovered.status_code == 200
+    assert recovered.json()["requestId"] == only_request_id
+    assert recovered.json()["data"]["roomId"] == "B02"
+
+    conn = sqlite3.connect(db_file)
+    row_count = conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
+    conn.close()
+    assert row_count == 1
