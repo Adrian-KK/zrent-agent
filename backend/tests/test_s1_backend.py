@@ -1,5 +1,6 @@
 """Comprehensive S1 acceptance & contract tests for ZRent FastAPI + SQLite backend."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import sqlite3
 import sys
 from pathlib import Path
@@ -549,6 +550,59 @@ def test_request_and_challenge_expiration_returns_410(tmp_path: Path) -> None:
     )
     assert sub_exp.status_code == 410
     assert sub_exp.json()["error"]["code"] == "request_expired"
+
+
+def test_original_card_expires_when_wallet_challenge_deadline_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 11, 29, 7, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr("app.business.service._utc_now", lambda: now)
+    client, _, verifier = make_client(tmp_path, challenge_ttl=60, request_ttl=1800)
+    renter = {"X-ZRent-User-Id": "alice"}
+    draft = client.post(
+        "/api/requests",
+        headers={**renter, "Idempotency-Key": "op_c03_wallet_expiry"},
+        json={"action": "income_precheck", "target": {"roomId": "C03"}},
+    )
+    assert draft.status_code == 201
+    path = f"/api/requests/{draft.json()['requestId']}"
+    consent = client.post(
+        f"{path}/consent",
+        headers={**renter, "Idempotency-Key": "cns_c03_wallet_expiry"},
+        json={"expectedVersion": draft.json()["version"]},
+    )
+    assert consent.status_code == 200
+    challenge = client.get(f"{path}/proof-request", headers=renter)
+    assert challenge.status_code == 200
+    assert datetime.fromisoformat(challenge.json()["expiresAt"]) < datetime.fromisoformat(
+        draft.json()["data"]["expiresAt"]
+    )
+
+    waiting = client.get(path, headers=renter)
+    assert waiting.status_code == 200
+    assert waiting.json()["waitReason"] == "waiting_wallet"
+
+    now += timedelta(seconds=60)
+    rebuilt_card = client.get(path, headers=renter)
+    assert rebuilt_card.status_code == 200
+    expired = rebuilt_card.json()
+    assert expired["requestId"] == draft.json()["requestId"]
+    assert expired["cardRef"] == draft.json()["cardRef"]
+    assert expired["version"] == consent.json()["version"] + 1
+    assert expired["proofStatus"] == "expired"
+    assert expired["businessStatus"] == "expired"
+    assert expired["waitReason"] == "none"
+    assert expired["nextAction"] == "start_new_request"
+
+    # A late wallet callback must not replace the expired status.
+    for outcome in ("proof_not_obtained", "user_cancelled"):
+        late = client.post(f"{path}/presentation", headers=renter, json={"outcome": outcome})
+        assert late.status_code == 410
+        assert late.json()["error"]["code"] == "request_expired"
+        assert late.json()["error"]["nextAction"] == "start_new_request"
+
+    assert client.get(path, headers=renter).json() == expired
+    assert verifier.calls == []
 
 
 def test_stale_version_and_probing_rate_limit_429(tmp_path: Path) -> None:

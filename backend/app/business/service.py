@@ -75,6 +75,16 @@ def _parse_iso(ts: str) -> datetime:
     return datetime.fromisoformat(ts)
 
 
+def _check_proof_request_expiry(business_status: str, proof_expires_at: str, now_dt: datetime) -> None:
+    if business_status == BusinessStatus.expired.value or _parse_iso(proof_expires_at) <= now_dt:
+        raise DomainError(
+            410,
+            "request_expired",
+            "单次挑战已过期，请重新发起申请并确认。",
+            next_action=NextAction.start_new_request,
+        )
+
+
 class ZRentService:
     def __init__(
         self,
@@ -685,13 +695,7 @@ class ZRentService:
                     "该次挑战已消费，不能重复使用。",
                     next_action=NextAction.refresh_request,
                 )
-            if _parse_iso(pr["expires_at"]) <= now_dt:
-                raise DomainError(
-                    410,
-                    "request_expired",
-                    "单次挑战已过期，请重新发起申请并确认。",
-                    next_action=NextAction.start_new_request,
-                )
+            _check_proof_request_expiry(req_row["business_status"], pr["expires_at"], now_dt)
 
             return {
                 "ok": True,
@@ -759,14 +763,7 @@ class ZRentService:
                     "该次挑战已被消费，拒绝重放提交。",
                     next_action=NextAction.refresh_request,
                 )
-            if _parse_iso(pr["expires_at"]) <= now_dt:
-                self._mark_expired_in_tx(conn, req_row, now)
-                raise DomainError(
-                    410,
-                    "request_expired",
-                    "挑战已过期，请重新发起申请并确认。",
-                    next_action=NextAction.start_new_request,
-                )
+            _check_proof_request_expiry(req_row["business_status"], pr["expires_at"], now_dt)
 
             if pr["attempt_lease_until"] and _parse_iso(pr["attempt_lease_until"]) > now_dt:
                 raise DomainError(
@@ -1050,6 +1047,7 @@ class ZRentService:
                     "该申请已完成核验，状态不可覆盖。",
                     next_action=NextAction.refresh_request,
                 )
+            _check_proof_request_expiry(req_row["business_status"], pr["expires_at"], now_dt)
 
             policy = json.loads(req_row["policy_snapshot_json"])
             new_version = req_row["version"] + 1
@@ -1110,25 +1108,32 @@ class ZRentService:
     # ---------- Safe Read & Multi-select Listing ----------
 
     def get_request(self, *, caller: CallerContext, request_id: str) -> RequestEnvelope:
-        now_dt = _utc_now()
         with self.db.write_transaction() as conn:
             req_row = conn.execute(
-                "SELECT * FROM requests WHERE request_id = ?", (request_id,)
+                """
+                SELECT requests.*, proof_requests.expires_at AS proof_expires_at
+                FROM requests
+                LEFT JOIN proof_requests USING (request_id)
+                WHERE requests.request_id = ?
+                """,
+                (request_id,),
             ).fetchone()
             if not req_row or req_row["user_id"] != caller.user_id:
                 raise DomainError(404, "not_found_or_not_owned", "申请不存在或无权访问。")
 
-            if (
-                req_row["business_status"] in (
-                    BusinessStatus.awaiting_confirmation.value,
-                    BusinessStatus.awaiting_proof.value,
-                )
-                and _parse_iso(req_row["expires_at"]) <= now_dt
-            ):
-                self._mark_expired_in_tx(conn, req_row, now_dt.isoformat())
-                req_row = conn.execute(
-                    "SELECT * FROM requests WHERE request_id = ?", (request_id,)
-                ).fetchone()
+            now_dt = _utc_now()
+            status = req_row["business_status"]
+            if status in (BusinessStatus.awaiting_confirmation.value, BusinessStatus.awaiting_proof.value):
+                deadline = _parse_iso(req_row["expires_at"])
+                proof_expires_at = req_row["proof_expires_at"]
+                if status == BusinessStatus.awaiting_proof.value and proof_expires_at is not None:
+                    deadline = min(deadline, _parse_iso(proof_expires_at))
+
+                if deadline <= now_dt:
+                    self._mark_expired_in_tx(conn, req_row, now_dt.isoformat())
+                    req_row = conn.execute(
+                        "SELECT * FROM requests WHERE request_id = ?", (request_id,)
+                    ).fetchone()
 
             return self._to_request_envelope(req_row)
 
