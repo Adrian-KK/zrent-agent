@@ -1,6 +1,9 @@
 """S1 REST API routes under /api."""
+import asyncio
+import json
 from typing import Annotated
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.api.deps import get_service, resolve_caller
 from app.business.contracts import (
@@ -15,9 +18,39 @@ from app.business.contracts import (
     ZoneId,
 )
 from app.business.service import CallerContext, DomainError, ZRentService
+from app.runtime.conversation import ConversationRuntime
 
 
 router = APIRouter(prefix="/api")
+
+
+def get_conversation_runtime(request: Request) -> ConversationRuntime | None:
+    return request.app.state.conversation_runtime
+
+
+async def _run_events(run: dict, task: asyncio.Task[dict] | None):
+    def event(name: str, seq: int, data: dict) -> str:
+        body = json.dumps({"runId": run["runId"], "seq": seq, **data}, ensure_ascii=False)
+        return f"event: {name}\ndata: {body}\n\n"
+
+    seq = 1
+    if task is not None:
+        yield event("run.started", seq, {"statusUrl": run["statusUrl"]})
+        seq += 1
+        while not task.done():
+            done, _ = await asyncio.wait((task,), timeout=10)
+            if not done:
+                yield ": waiting\n\n"
+        run = task.result()
+    result = run.get("result") or {}
+    if result.get("text"):
+        yield event("message.delta", seq, {"text": result["text"]})
+        seq += 1
+    for card in result.get("cards", []):
+        yield event("card.updated", seq, card)
+        seq += 1
+    terminal = {"failed": "run.failed", "cancelled": "run.cancelled"}.get(run["status"], "run.completed")
+    yield event(terminal, seq, run)
 
 
 @router.get("/rooms")
@@ -67,13 +100,18 @@ def get_room(
 
 
 @router.post("/conversations", status_code=201)
-def create_conversation(
+async def create_conversation(
     body: CreateConversationBody,
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
+    runtime: ConversationRuntime | None = Depends(get_conversation_runtime),
 ) -> dict:
     if caller.actor_type != "renter":
         raise DomainError(403, "permission_denied", "会话需由已认证租客创建。")
+    if runtime is not None:
+        if body.runtimeSessionId is not None:
+            raise DomainError(422, "invalid_input", "运行时会话由服务端创建。")
+        return await runtime.create_conversation(caller)
     return svc.create_conversation(
         user_id=caller.user_id,
         runtime_session_id=body.runtimeSessionId,
@@ -81,21 +119,34 @@ def create_conversation(
 
 
 @router.post("/conversations/{conversation_id}/runs")
-def create_run(
+async def create_run(
     conversation_id: str,
     body: CreateRunBody,
-    response: Response,
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
-) -> dict:
+    runtime: ConversationRuntime | None = Depends(get_conversation_runtime),
+) -> Response:
+    if caller.actor_type != "renter":
+        raise DomainError(403, "permission_denied", "只允许租客发起会话轮次。")
     status_code, payload = svc.create_run(
         caller=caller,
         conversation_id=conversation_id,
         client_message_id=body.clientMessageId,
         text=body.text,
     )
-    response.status_code = status_code
-    return payload
+    if runtime is None:
+        return JSONResponse(payload, status_code=status_code)
+    task = runtime.start(caller, payload, body.text) if payload["status"] == "running" else None
+    if status_code == 202:
+        return JSONResponse(payload, status_code=202)
+    if body.stream:
+        return StreamingResponse(
+            _run_events(payload, task),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    result = await asyncio.shield(task) if task is not None else payload
+    return JSONResponse(result, status_code=status_code)
 
 
 @router.get("/conversations/{conversation_id}/runs/{run_id}")
@@ -109,12 +160,17 @@ def get_run(
 
 
 @router.post("/conversations/{conversation_id}/runs/{run_id}/cancel")
-def cancel_run(
+async def cancel_run(
     conversation_id: str,
     run_id: str,
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
+    runtime: ConversationRuntime | None = Depends(get_conversation_runtime),
 ) -> dict:
+    if caller.actor_type != "renter":
+        raise DomainError(403, "permission_denied", "只允许租客取消会话轮次。")
+    if runtime is not None:
+        return await runtime.cancel(caller, conversation_id, run_id)
     return svc.cancel_run(caller=caller, conversation_id=conversation_id, run_id=run_id)
 
 

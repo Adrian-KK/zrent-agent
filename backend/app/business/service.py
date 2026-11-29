@@ -98,8 +98,9 @@ class ZRentService:
         *,
         user_id: str,
         runtime_session_id: str | None = None,
+        conversation_id: str | None = None,
     ) -> dict[str, Any]:
-        conversation_id = f"conv_{uuid.uuid4().hex[:16]}"
+        conversation_id = conversation_id or self.new_conversation_id()
         rt_session = runtime_session_id or f"rts_{uuid.uuid4().hex[:16]}"
         now = _utc_now().isoformat()
         with self.db.write_transaction() as conn:
@@ -126,6 +127,10 @@ class ZRentService:
             "createdAt": now,
         }
 
+    @staticmethod
+    def new_conversation_id() -> str:
+        return f"conv_{uuid.uuid4().hex[:16]}"
+
     def resolve_runtime_session(self, runtime_session_id: str) -> dict[str, Any] | None:
         with self.db.read() as conn:
             row = conn.execute(
@@ -133,6 +138,31 @@ class ZRentService:
                 (runtime_session_id,),
             ).fetchone()
             return dict(row) if row else None
+
+    def conversation_runtime_session(self, caller: CallerContext, conversation_id: str) -> str:
+        with self.db.read() as conn:
+            row = conn.execute(
+                """
+                SELECT runtime_session_id FROM conversations
+                WHERE conversation_id = ? AND user_id = ? AND status = 'active'
+                """,
+                (conversation_id, caller.user_id),
+            ).fetchone()
+            if row is None:
+                raise DomainError(404, "not_found_or_not_owned", "会话不存在或无权访问。")
+            return row["runtime_session_id"]
+
+    def bind_runtime_session(self, caller: CallerContext, conversation_id: str, session_id: str) -> None:
+        with self.db.write_transaction() as conn:
+            update = conn.execute(
+                """
+                UPDATE conversations SET runtime_session_id = ?
+                WHERE conversation_id = ? AND user_id = ? AND status = 'active'
+                """,
+                (session_id, conversation_id, caller.user_id),
+            )
+            if update.rowcount != 1:
+                raise DomainError(404, "not_found_or_not_owned", "会话不存在或无权访问。")
 
     def create_run(
         self,
@@ -149,7 +179,7 @@ class ZRentService:
                 "SELECT * FROM conversations WHERE conversation_id = ?",
                 (conversation_id,),
             ).fetchone()
-            if not conv or conv["user_id"] != caller.user_id:
+            if not conv or conv["user_id"] != caller.user_id or conv["status"] != "active":
                 raise DomainError(404, "not_found_or_not_owned", "会话不存在或无权访问。")
 
             existing = conn.execute(
@@ -216,7 +246,7 @@ class ZRentService:
                 """
                 UPDATE conversation_runs
                 SET status = ?, wait_reason = ?, result_json = ?, error_code = ?, updated_at = ?
-                WHERE run_id = ?
+                WHERE run_id = ? AND status = 'running'
                 """,
                 (
                     status,
@@ -266,6 +296,7 @@ class ZRentService:
             "ok": True,
             "runId": row["run_id"],
             "conversationId": row["conversation_id"],
+            "statusUrl": f"/api/conversations/{row['conversation_id']}/runs/{row['run_id']}",
             "status": row["status"],
             "waitReason": row["wait_reason"],
             "result": json.loads(row["result_json"]) if row["result_json"] else None,

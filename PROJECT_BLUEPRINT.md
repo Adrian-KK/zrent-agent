@@ -114,6 +114,7 @@ python -B experiments/wallet-trial/trial.py
 ### 2026-11-29
 
 - 在 PR #9 的 S1 基础上补齐原生 OpenCode 确认卡停轮。运行时持久化有效确认卡后结束本轮，后续查询按原申请编号读取后端。见 [OpenCode Overlay 与验证入口](agent/vendor/README.md)。当前为分支实现，真实测试网钱包联调待补。
+- 接入产品 Run 与 OpenCode 原生会话。后端建立可信会话绑定，保存终态和确认卡，支持 JSON、SSE、重试与取消。分支已用原生 OpenCode、FastAPI 和本机脚本化模型验证 B02 草稿停轮、确认后等待钱包、模拟钱包取消后查回同一申请。[本地联调入口](backend/README.md#本地-agent-对话联调)
 
 ### 2026-11-28
 
