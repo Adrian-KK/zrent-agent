@@ -1,0 +1,15 @@
+# ZRent 前端联调包
+
+水煮蛋，**先做 C03 收入预检卡**。一张能独立打开的卡就够了。先验「点确认 → 等待钱包 → 同一张卡显示结果 → 刷新后还在」。C03 跑通后，再接 B02 入住凭证卡。
+
+[下载 ZIP](https://github.com/Adrian-KK/zrent-agent/raw/refs/heads/codex/frontend-zrent-handoff/docs/frontend-handoff/ZRent-Frontend-Handoff.zip) · [对应的后端提交 `60cd9a4`](https://github.com/Adrian-KK/zrent-agent/commit/60cd9a42bd32b71e2028c325e58a58076deb1377)
+
+- [启动后端和创建测试申请](C03.md)
+- [接 B02 入住凭证卡](B02.md)
+- [验收标准和做完发我的东西](ACCEPTANCE.md)
+- [用于页面开发的 JSON 样例](mock-responses.json)
+- [创建 C03 草稿的 PowerShell 脚本](New-C03Request.ps1)
+
+可以直接检出这个分支，也可以下载 ZIP 后解压。两种方式都包含同一版 `backend/`、共享房源 `demo/rooms.json`、接口样例、后端测试和钱包调用参考。解压后从 `START.md` 打开说明。
+
+手头没有测试网凭证时，可以先用样例调好卡片。要跑真钱包时，跟我说你缺收入凭证还是居住凭证，我们再一起用匹配登记合约的测试凭证跑一遍。正式前端继续用你自己的代码和页面结构。

@@ -1,0 +1,183 @@
+{
+  "note": "UI 联调用的模拟状态。从后端响应生成，可用于显示测试。",
+  "sourceCommit": "60cd9a42bd32b71e2028c325e58a58076deb1377",
+  "c03": {
+    "proof_not_obtained": {
+      "draft": {
+        "ok": true,
+        "contractVersion": "2026-11-28.s1",
+        "requestId": "req_mock_c03_proof_not_obtained",
+        "version": 1,
+        "action": "income_precheck",
+        "proofStatus": "not_started",
+        "businessStatus": "awaiting_confirmation",
+        "calendarSyncStatus": "not_applicable",
+        "waitReason": "waiting_user",
+        "nextAction": "open_confirm_card",
+        "cardRef": {
+          "kind": "request",
+          "id": "req_mock_c03_proof_not_obtained"
+        },
+        "verificationUrl": "/verify/req_mock_c03_proof_not_obtained",
+        "data": {
+          "roomId": "C03",
+          "roomName": "花园公寓 · 大平层",
+          "monthlyRent": 11200,
+          "minimumMonthlyIncome": 33600,
+          "currency": "USD",
+          "ruleVersion": "zrent-harbor-2026-11-28",
+          "expiresAt": "2026-11-30T10:30:00+00:00"
+        }
+      },
+      "waitingWallet": {
+        "ok": true,
+        "contractVersion": "2026-11-28.s1",
+        "requestId": "req_mock_c03_proof_not_obtained",
+        "version": 2,
+        "action": "income_precheck",
+        "proofStatus": "awaiting_proof",
+        "businessStatus": "awaiting_proof",
+        "calendarSyncStatus": "not_applicable",
+        "waitReason": "waiting_wallet",
+        "nextAction": "open_wallet",
+        "cardRef": {
+          "kind": "request",
+          "id": "req_mock_c03_proof_not_obtained"
+        },
+        "verificationUrl": "/verify/req_mock_c03_proof_not_obtained",
+        "data": {
+          "roomId": "C03",
+          "roomName": "花园公寓 · 大平层",
+          "monthlyRent": 11200,
+          "minimumMonthlyIncome": 33600,
+          "currency": "USD",
+          "ruleVersion": "zrent-harbor-2026-11-28",
+          "expiresAt": "2026-11-30T10:30:00+00:00"
+        }
+      },
+      "result": {
+        "ok": true,
+        "contractVersion": "2026-11-28.s1",
+        "requestId": "req_mock_c03_proof_not_obtained",
+        "version": 3,
+        "action": "income_precheck",
+        "proofStatus": "proof_not_obtained",
+        "businessStatus": "completed",
+        "calendarSyncStatus": "not_applicable",
+        "waitReason": "none",
+        "nextAction": "choose_another_room",
+        "cardRef": {
+          "kind": "request",
+          "id": "req_mock_c03_proof_not_obtained"
+        },
+        "verificationUrl": "/verify/req_mock_c03_proof_not_obtained",
+        "data": {
+          "roomId": "C03",
+          "roomName": "花园公寓 · 大平层",
+          "monthlyRent": 11200,
+          "minimumMonthlyIncome": 33600,
+          "currency": "USD",
+          "ruleVersion": "zrent-harbor-2026-11-28",
+          "expiresAt": "2026-11-30T10:30:00+00:00"
+        }
+      }
+    },
+    "expired": {
+      "draft": {
+        "ok": true,
+        "contractVersion": "2026-11-28.s1",
+        "requestId": "req_mock_c03_expired",
+        "version": 1,
+        "action": "income_precheck",
+        "proofStatus": "not_started",
+        "businessStatus": "awaiting_confirmation",
+        "calendarSyncStatus": "not_applicable",
+        "waitReason": "waiting_user",
+        "nextAction": "open_confirm_card",
+        "cardRef": {
+          "kind": "request",
+          "id": "req_mock_c03_expired"
+        },
+        "verificationUrl": "/verify/req_mock_c03_expired",
+        "data": {
+          "roomId": "C03",
+          "roomName": "花园公寓 · 大平层",
+          "monthlyRent": 11200,
+          "minimumMonthlyIncome": 33600,
+          "currency": "USD",
+          "ruleVersion": "zrent-harbor-2026-11-28",
+          "expiresAt": "2026-11-30T10:30:00+00:00"
+        }
+      },
+      "waitingWallet": {
+        "ok": true,
+        "contractVersion": "2026-11-28.s1",
+        "requestId": "req_mock_c03_expired",
+        "version": 2,
+        "action": "income_precheck",
+        "proofStatus": "awaiting_proof",
+        "businessStatus": "awaiting_proof",
+        "calendarSyncStatus": "not_applicable",
+        "waitReason": "waiting_wallet",
+        "nextAction": "open_wallet",
+        "cardRef": {
+          "kind": "request",
+          "id": "req_mock_c03_expired"
+        },
+        "verificationUrl": "/verify/req_mock_c03_expired",
+        "data": {
+          "roomId": "C03",
+          "roomName": "花园公寓 · 大平层",
+          "monthlyRent": 11200,
+          "minimumMonthlyIncome": 33600,
+          "currency": "USD",
+          "ruleVersion": "zrent-harbor-2026-11-28",
+          "expiresAt": "2026-11-30T10:30:00+00:00"
+        }
+      },
+      "result": {
+        "ok": true,
+        "contractVersion": "2026-11-28.s1",
+        "requestId": "req_mock_c03_expired",
+        "version": 3,
+        "action": "income_precheck",
+        "proofStatus": "expired",
+        "businessStatus": "expired",
+        "calendarSyncStatus": "not_applicable",
+        "waitReason": "none",
+        "nextAction": "start_new_request",
+        "cardRef": {
+          "kind": "request",
+          "id": "req_mock_c03_expired"
+        },
+        "verificationUrl": "/verify/req_mock_c03_expired",
+        "data": {
+          "roomId": "C03",
+          "roomName": "花园公寓 · 大平层",
+          "monthlyRent": 11200,
+          "minimumMonthlyIncome": 33600,
+          "currency": "USD",
+          "ruleVersion": "zrent-harbor-2026-11-28",
+          "expiresAt": "2026-11-30T10:30:00+00:00"
+        }
+      }
+    }
+  },
+  "b02Residency": {
+    "before": {
+      "ok": true,
+      "occupancyStatus": "not_confirmed",
+      "credentialStatus": "not_started"
+    },
+    "pending": {
+      "ok": true,
+      "occupancyStatus": "confirmed",
+      "credentialStatus": "pending_issuance"
+    },
+    "issued": {
+      "ok": true,
+      "occupancyStatus": "confirmed",
+      "credentialStatus": "issued"
+    }
+  }
+}
