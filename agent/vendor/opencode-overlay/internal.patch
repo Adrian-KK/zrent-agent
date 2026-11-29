@@ -1,4 +1,4 @@
-﻿diff --git a/packages/core/src/plugin/internal.ts b/packages/core/src/plugin/internal.ts
+diff --git a/packages/core/src/plugin/internal.ts b/packages/core/src/plugin/internal.ts
 index ca9ae52..d0afecc 100644
 --- a/packages/core/src/plugin/internal.ts
 +++ b/packages/core/src/plugin/internal.ts
@@ -7,13 +7,13 @@ index ca9ae52..d0afecc 100644
  import { WarmingPlugin } from "./warming.js"
  import { WellKnownPlugin } from "../wellknown/plugin.js"
 +import { ZRentPlugin } from "../zrent/plugin.js"
- 
+
  const nodes = [
    Agent.node,
 @@ -280,6 +281,23 @@ const post = [
    ConfigPolicyPlugin.Plugin,
  ] as const satisfies readonly InternalPlugin[]
- 
+
 +const zrentPre = [
 +  ToolInputRepairPlugin.Plugin,
 +  ZRentPlugin.AgentPlugin,

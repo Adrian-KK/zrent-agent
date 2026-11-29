@@ -155,9 +155,41 @@ describe("OpenCode 2.4.1 ZRENT_MODE=1 Integration (C1-C4)", () => {
     }),
   )
 
-  it.effect("executes search_rooms through OpenCode core tool against local HTTP endpoint", () =>
+  it.effect("uses OpenCode tools to read rooms, prepare B02 confirmation, and re-read the same request", () =>
     Effect.gen(function* () {
+      const requestId = "req_b02"
+      const confirmation = {
+        ok: true,
+        action: "income_precheck",
+        requestId,
+        version: 1,
+        proofStatus: "not_started",
+        businessStatus: "awaiting_confirmation",
+        waitReason: "waiting_user",
+        nextAction: "open_confirm_card",
+        cardRef: { kind: "request", id: requestId },
+      }
+      let draftReply: { status: number; body: object } = { status: 201, body: confirmation }
       const server = createServer((req, res) => {
+        if (req.method === "POST" && req.url === "/api/requests") {
+          res.writeHead(draftReply.status, { "Content-Type": "application/json" })
+          res.end(JSON.stringify(draftReply.body))
+          return
+        }
+        if (req.url === `/api/requests/${requestId}`) {
+          res.writeHead(200, { "Content-Type": "application/json" })
+          res.end(
+            JSON.stringify({
+              ...confirmation,
+              version: 4,
+              proofStatus: "verified",
+              businessStatus: "completed",
+              waitReason: "none",
+              nextAction: "none",
+            }),
+          )
+          return
+        }
         res.writeHead(200, { "Content-Type": "application/json" })
         res.end(
           JSON.stringify({
@@ -186,7 +218,11 @@ describe("OpenCode 2.4.1 ZRENT_MODE=1 Integration (C1-C4)", () => {
         yield* ZRentPlugin.GuardPlugin.effect(pluginHost)
 
         const snap = yield* toolSvc.snapshot(
-          PermissionPolicy.fromRules([{ action: "search_rooms", resource: "*", effect: "allow" }]),
+          PermissionPolicy.fromRules(
+            ["search_rooms", "create_income_check_draft", "get_request_status"].map((action) => ({
+              action, resource: "*", effect: "allow",
+            })),
+          ),
         )
         const result = yield* snap.execute({
           sessionID: Session.ID.make("ses_zrent_http"),
@@ -202,6 +238,35 @@ describe("OpenCode 2.4.1 ZRENT_MODE=1 Integration (C1-C4)", () => {
         const textOut = JSON.stringify(result.content)
         expect(textOut).toContain("C03")
         expect(textOut).not.toContain("SHOULD_BE_STRIPPED")
+
+        const callInSession = (id: string, name: string, input: Record<string, unknown>) =>
+          snap.execute({
+            sessionID: Session.ID.make("ses_zrent_http"),
+            agent: Agent.ID.make("zrent"),
+            messageID: SessionMessage.ID.make(`msg_${id}`),
+            call: { type: "tool-call", id, name, input },
+          })
+
+        for (const [index, reply] of [
+          { status: 201, body: confirmation, shouldPause: true },
+          { status: 200, body: confirmation, shouldPause: true },
+          { status: 403, body: { ...confirmation, ok: false }, shouldPause: false },
+          {
+            status: 201,
+            body: { ...confirmation, cardRef: { kind: "request", id: "req_other" } },
+            shouldPause: false,
+          },
+        ].entries()) {
+          draftReply = reply
+          const draft = yield* callInSession(`draft_${index}`, "create_income_check_draft", { roomId: "B02" })
+          expect(draft.metadata?.zrentPauseTurn === true).toBe(reply.shouldPause)
+          if (reply.shouldPause) expect(JSON.stringify(draft.content)).toContain(requestId)
+        }
+
+        const fresh = yield* callInSession("resume", "get_request_status", { requestId })
+        expect(JSON.stringify(fresh.content)).toContain(requestId)
+        expect(JSON.stringify(fresh.content)).toContain("verified")
+        expect(fresh.metadata?.zrentPauseTurn).toBeUndefined()
 
         // Also prove snap.execute rejects forbidden input via GuardPlugin execute.before
         const forbiddenRun = yield* Effect.exit(

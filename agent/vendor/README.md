@@ -1,13 +1,12 @@
 # OpenCode 2.4.1 固定源码接入说明（可一键复现）
 
 - **固定上游提交**：`anomalyco/opencode` `dev` 分支 `59af60fbf44b6144e1c2e1051e7f8fd576c8d8d9`（OpenCode 2.4.1，MIT 许可）。
-- **为什么用 Overlay + 一键脚本而不是直接提交上游 14,369 个文件**：保持 PR 差异极小、可读性强，同时任何队友执行一条脚本即可在本地 100% 复现完全一致的固定源码构建与测试。
-- **ZRent 专用源码改动（保存在 `opencode-overlay/`，上游仅改 1 个文件 +24 行）**：
-  1. `opencode-overlay/internal.patch`：对 `packages/core/src/plugin/internal.ts` 增加 `ZRENT_MODE=1` 分支——`pre` 仅加载 ZRent 插件与模型 Provider，`post` 仅保留 `DynamicProviderPlugin`（彻底禁用 Coding 工具及 `ConfigInstructionPlugin` / `ConfigSkillPlugin` / `ConfigCompatibilityPlugin` 工作区自动扫描）。
-  2. `opencode-overlay/packages/core/src/zrent/plugin.ts`：原生 Effect-TS 插件包（`AgentPlugin` 注册 `zrent` 为默认 Primary Agent、`SkillsPlugin` 源码注册 3 份 S1 Skill、`ToolsPlugin` 注册 4 个 S1 工具、`GuardPlugin` 注册 `execute.before/after` 护栏与脱敏）。
-  3. `opencode-overlay/packages/core/test/zrent-mode.test.ts`：在 OpenCode 2.4.1 核心服务上运行的 Bun 验收测试（2 / 2 通过，15 个断言）。
+- **固定源码与 Overlay**。脚本检查提交号、应用补丁并使用上游锁文件安装依赖。Windows 仅安装 CLI、Core 及其依赖。已应用的补丁支持重复运行。
+- **`opencode-overlay/internal.patch`** 在 `ZRENT_MODE=1` 时选择 ZRent 插件、模型 Provider 及业务 Skill，关闭编码工具和工作区指令扫描。
+- **`opencode-overlay/confirmation-stop.patch`** 在原生 OpenCode runner 中根据有效确认卡结束本轮，并覆盖正常完成、模型输出达到上限、失败和非 ZRent 会话的执行行为。
+- **`opencode-overlay/packages/core/src/zrent/plugin.ts`** 注册四个 S1 工具和三个内置 Skill。建单响应通过确认卡校验后才标记停轮。后续的 `get_request_status` 按原申请编号读取后端状态。
 
-## 一键复现与验证（需安装 Bun >= 1.4）
+## 一键复现与验证（上游锁定 Bun 1.4.4）
 
 ```powershell
 # Windows PowerShell
@@ -17,4 +16,15 @@
 ```bash
 # macOS / Linux
 bash ./agent/vendor/setup-opencode.sh
+```
+
+脚本运行 OpenCode 的 `zrent-mode.test.ts` 和 `session-step.test.ts`。B02 用例用本机 HTTP 样例核对确认卡、停轮信号与按原编号查回的状态。另需在已有会话绑定的开发环境中用测试网钱包确认并出证，记录真实申请编号及结果。
+
+在 ZRent 仓库根目录用 PowerShell 检查原生入口。返回列表中唯一的用户可见主 Agent 应为 `zrent`。
+
+```powershell
+$env:ZRENT_MODE = "1"
+Push-Location .\agent\vendor\opencode\packages\cli
+bun src/index.ts debug agents --standalone
+Pop-Location
 ```

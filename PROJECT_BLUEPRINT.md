@@ -111,6 +111,10 @@ python -B experiments/wallet-trial/trial.py
 
 ## 六、更新日志
 
+### 2026-11-29
+
+- 在 PR #9 的 S1 基础上补齐原生 OpenCode 确认卡停轮。运行时持久化有效确认卡后结束本轮，后续查询按原申请编号读取后端。见 [OpenCode Overlay 与验证入口](agent/vendor/README.md)。当前为分支实现，真实测试网钱包联调待补。
+
 ### 2026-11-28
 
 - 修订 [第一版 Agent 框架](docs/plans/phase03-zrent-agent-framework-draft.md) 与 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)。基于 OpenCode 2.4.1 与日历 Agent 源码核对 C1–C5 接入，参考生产级 Agent 开发文档补充对话 Run、SSE、会话并发、工具限时重试、A2A 任务生命周期和分层验收。预约同步按设施时段投影。当前为设计，正式应用待实现。
