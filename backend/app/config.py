@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     zrent_rooms_path: str = str(DEFAULT_ROOMS_PATH)
     zrent_service_token: str = "zrent-dev-service-token-change-me"
     zrent_property_service_token: SecretStr | None = None
+    zrent_issuer_service_token: SecretStr | None = None
+    zrent_residence_registry_index: int | None = Field(default=None, ge=0, lt=2**63)
+    zrent_residence_registry_subindex: int = Field(default=0, ge=0, lt=2**63)
     zrent_concordium_verifier_url: str = "https://web3id-verifier.testnet.concordium.com/v0/verify"
     zrent_concordium_network: str = "testnet"
     zrent_income_registry_index: int = Field(default=13117, ge=0)

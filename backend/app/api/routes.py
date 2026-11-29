@@ -1,9 +1,11 @@
 """S1 REST API routes under /api."""
+from secrets import compare_digest
 from typing import Annotated
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 
 from app.api.deps import get_service, resolve_caller, resolve_property_caller
 from app.business.contracts import (
+    ClaimResidenceIssuanceBody,
     ConfirmOccupancyBody,
     ConsentBody,
     CreateConversationBody,
@@ -13,11 +15,15 @@ from app.business.contracts import (
     OccupancyConfirmation,
     PresentationSubmitBody,
     RequestAction,
+    ResidenceIssuanceClaim,
+    ResidenceIssuanceTracking,
     ResidencyStatus,
+    TrackResidenceIssuanceBody,
     RoomLayout,
     ZoneId,
 )
 from app.business.service import CallerContext, DomainError, PropertyCaller, ZRentService
+from app.issuer.track_residence import ResidenceIssuanceTracker
 
 
 router = APIRouter(prefix="/api")
@@ -47,6 +53,36 @@ def confirm_occupancy(
         expected_version=body.expectedVersion,
         operation_id=idempotency_key.strip(),
     )
+
+
+def issuer_tracker(
+    request: Request,
+    x_zrent_issuer_token: str | None = Header(default=None),
+) -> ResidenceIssuanceTracker:
+    tracker: ResidenceIssuanceTracker = request.app.state.residence_issuance
+    secret = tracker.settings.zrent_issuer_service_token
+    if not tracker.enabled or secret is None or not x_zrent_issuer_token or not compare_digest(
+        x_zrent_issuer_token.encode(), secret.get_secret_value().encode()
+    ):
+        raise DomainError(403, "permission_denied", "需要签发服务专用身份。")
+    return tracker
+
+
+@router.post("/internal/issuer/credential-issues/claim")
+def claim_residence_issuance(
+    body: ClaimResidenceIssuanceBody,
+    tracker: ResidenceIssuanceTracker = Depends(issuer_tracker),
+) -> ResidenceIssuanceClaim:
+    return tracker.claim(body)
+
+
+@router.post("/internal/issuer/credential-issues/{issue_id}/transaction", status_code=202)
+def track_residence_issuance(
+    issue_id: str,
+    body: TrackResidenceIssuanceBody,
+    tracker: ResidenceIssuanceTracker = Depends(issuer_tracker),
+) -> ResidenceIssuanceTracking:
+    return tracker.submit(issue_id, body)
 
 
 @router.get("/rooms")

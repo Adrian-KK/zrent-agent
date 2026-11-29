@@ -161,10 +161,41 @@ class OccupancyConfirmation(BaseModel):
     credentialStatus: Literal["pending_issuance"] = "pending_issuance"
 
 
+class TrackResidenceIssuanceBody(StrictModel):
+    transactionHash: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
+    holderRef: str = Field(min_length=1, max_length=256)
+    credentialPublicKey: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
+    operationId: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class ClaimResidenceIssuanceBody(StrictModel):
+    holderRef: str = Field(min_length=1, max_length=256)
+    operationId: str = Field(min_length=8, max_length=128)
+
+
+class ResidenceIssuanceJob(BaseModel):
+    credentialIssueId: str
+    holderRef: str
+    buildingId: str
+    registryIndex: int
+    registrySubindex: int
+
+
+class ResidenceIssuanceClaim(BaseModel):
+    ok: Literal[True] = True
+    job: ResidenceIssuanceJob | None
+
+
+class ResidenceIssuanceTracking(BaseModel):
+    ok: Literal[True] = True
+    credentialIssueId: str
+    trackingStatus: Literal["pending", "issued", "rejected"]
+
+
 class ResidencyStatus(BaseModel):
     ok: Literal[True] = True
     occupancyStatus: Literal["not_confirmed", "confirmed"] = "not_confirmed"
-    credentialStatus: Literal["not_started", "pending_issuance"] = "not_started"
+    credentialStatus: Literal["not_started", "pending_issuance", "issued"] = "not_started"
 
 
 class ConsentBody(StrictModel):

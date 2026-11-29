@@ -1,4 +1,7 @@
 """FastAPI application factory for ZRent S1 backend."""
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +13,7 @@ from app.business.contracts import ErrorDetail, ErrorEnvelope, NextAction
 from app.business.service import DomainError, ZRentService
 from app.config import Settings
 from app.db.database import Database
+from app.issuer.track_residence import ResidenceIssuanceTracker
 from app.trust.badge import AgentBadgeGate
 from app.zk.verifier import CryptoVerifierClient, HttpConcordiumVerifier
 
@@ -36,10 +40,27 @@ def create_app(
         badge_gate=gate,
     )
 
+    issuance = ResidenceIssuanceTracker(db, catalog, cfg)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if not issuance.enabled:
+            yield
+            return
+        worker = asyncio.create_task(issuance.run())
+        try:
+            yield
+        finally:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
+
     app = FastAPI(
         title="ZRent Agent S1 Business API",
         version=cfg.zrent_contract_version,
+        lifespan=lifespan,
     )
+    app.state.residence_issuance = issuance
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list(),

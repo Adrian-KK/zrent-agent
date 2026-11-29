@@ -88,6 +88,39 @@ CREATE TABLE IF NOT EXISTS credential_issues (
     FOREIGN KEY(occupancy_id) REFERENCES occupancies(occupancy_id)
 );
 
+CREATE TABLE IF NOT EXISTS credential_issue_receipts (
+    issue_id TEXT PRIMARY KEY,
+    transaction_hash TEXT NOT NULL UNIQUE,
+    registry_index INTEGER NOT NULL,
+    registry_subindex INTEGER NOT NULL,
+    valid_until TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    FOREIGN KEY(issue_id) REFERENCES credential_issues(issue_id)
+);
+
+CREATE TABLE IF NOT EXISTS credential_issuance_submissions (
+    transaction_hash TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL,
+    building_id TEXT NOT NULL,
+    holder_key_hash TEXT NOT NULL,
+    registry_index INTEGER NOT NULL,
+    registry_subindex INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    checked_at TEXT,
+    FOREIGN KEY(issue_id) REFERENCES credential_issues(issue_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_credential_submission
+    ON credential_issuance_submissions(issue_id) WHERE status = 'pending';
+
+CREATE TABLE IF NOT EXISTS credential_issuance_dispatches (
+    issue_id TEXT PRIMARY KEY,
+    operation_id TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    FOREIGN KEY(issue_id) REFERENCES credential_issues(issue_id)
+);
+
 CREATE TABLE IF NOT EXISTS consents (
     consent_id TEXT PRIMARY KEY,
     request_id TEXT NOT NULL UNIQUE,
