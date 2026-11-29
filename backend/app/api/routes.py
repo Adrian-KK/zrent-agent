@@ -2,22 +2,51 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Response
 
-from app.api.deps import get_service, resolve_caller
+from app.api.deps import get_service, resolve_caller, resolve_property_caller
 from app.business.contracts import (
+    ConfirmOccupancyBody,
     ConsentBody,
     CreateConversationBody,
     CreateRequestBody,
     CreateRunBody,
     NextAction,
+    OccupancyConfirmation,
     PresentationSubmitBody,
     RequestAction,
+    ResidencyStatus,
     RoomLayout,
     ZoneId,
 )
-from app.business.service import CallerContext, DomainError, ZRentService
+from app.business.service import CallerContext, DomainError, PropertyCaller, ZRentService
 
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/me/residency")
+def get_residency_status(
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+) -> ResidencyStatus:
+    return svc.get_residency_status(caller=caller)
+
+
+@router.post("/property/occupancies/{occupancy_id}/confirm")
+def confirm_occupancy(
+    occupancy_id: str,
+    body: ConfirmOccupancyBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    caller: PropertyCaller = Depends(resolve_property_caller),
+    svc: ZRentService = Depends(get_service),
+) -> OccupancyConfirmation:
+    if not idempotency_key or not idempotency_key.strip():
+        raise DomainError(422, "invalid_input", "确认入住必须提供 Idempotency-Key 请求头。")
+    return svc.confirm_occupancy(
+        caller=caller,
+        occupancy_id=occupancy_id,
+        expected_version=body.expectedVersion,
+        operation_id=idempotency_key.strip(),
+    )
 
 
 @router.get("/rooms")

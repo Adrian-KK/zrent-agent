@@ -58,6 +58,36 @@ CREATE TABLE IF NOT EXISTS requests (
 CREATE INDEX IF NOT EXISTS idx_requests_user_updated
     ON requests(user_id, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS leases (
+    lease_id TEXT PRIMARY KEY,
+    property_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    room_id TEXT NOT NULL,
+    holder_ref TEXT NOT NULL CHECK (length(trim(holder_ref)) > 0),
+    status TEXT NOT NULL,
+    starts_at TEXT NOT NULL,
+    ends_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_leases_user ON leases(user_id);
+
+CREATE TABLE IF NOT EXISTS occupancies (
+    occupancy_id TEXT PRIMARY KEY,
+    lease_id TEXT NOT NULL UNIQUE,
+    version INTEGER NOT NULL DEFAULT 1,
+    confirmed_at TEXT,
+    FOREIGN KEY(lease_id) REFERENCES leases(lease_id)
+);
+
+CREATE TABLE IF NOT EXISTS credential_issues (
+    issue_id TEXT PRIMARY KEY,
+    occupancy_id TEXT NOT NULL UNIQUE,
+    holder_ref TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(occupancy_id) REFERENCES occupancies(occupancy_id)
+);
+
 CREATE TABLE IF NOT EXISTS consents (
     consent_id TEXT PRIMARY KEY,
     request_id TEXT NOT NULL UNIQUE,

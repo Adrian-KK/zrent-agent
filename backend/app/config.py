@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     zrent_db_path: str = str(REPO_ROOT / "backend" / "zrent_s1.db")
     zrent_rooms_path: str = str(DEFAULT_ROOMS_PATH)
     zrent_service_token: str = "zrent-dev-service-token-change-me"
+    zrent_property_service_token: SecretStr | None = None
     zrent_concordium_verifier_url: str = "https://web3id-verifier.testnet.concordium.com/v0/verify"
     zrent_concordium_network: str = "testnet"
     zrent_income_registry_index: int = Field(default=13117, ge=0)

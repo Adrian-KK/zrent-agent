@@ -147,6 +147,26 @@ class CreateRequestBody(StrictModel):
     target: dict[str, Any]
 
 
+class ConfirmOccupancyBody(StrictModel):
+    expectedVersion: int = Field(..., ge=1)
+
+
+class OccupancyConfirmation(BaseModel):
+    ok: Literal[True] = True
+    occupancyId: str
+    version: int
+    confirmedAt: str
+    credentialIssueId: str
+    occupancyStatus: Literal["confirmed"] = "confirmed"
+    credentialStatus: Literal["pending_issuance"] = "pending_issuance"
+
+
+class ResidencyStatus(BaseModel):
+    ok: Literal[True] = True
+    occupancyStatus: Literal["not_confirmed", "confirmed"] = "not_confirmed"
+    credentialStatus: Literal["not_started", "pending_issuance"] = "not_started"
+
+
 class ConsentBody(StrictModel):
     expectedVersion: int = Field(..., ge=1)
     confirmedContentVersion: int | None = Field(default=None, ge=1)
