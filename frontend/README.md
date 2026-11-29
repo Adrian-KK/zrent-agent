@@ -28,7 +28,19 @@
 
 ### 启动
 
-1. 先按[联调说明](../backend/README.md)启动后端（`127.0.0.1:8000`，`backend/.env` 里 `ZRENT_INCOME_REGISTRY_INDEX=13139`）。
+1. 启动后端（`127.0.0.1:8000`）。在仓库根目录的 PowerShell 里运行：
+
+```powershell
+cd backend
+$venvPath = Join-Path $env:LOCALAPPDATA 'ZRent/c03-venv'
+python -m venv $venvPath
+$venvPython = Join-Path $venvPath 'Scripts/python.exe'
+& $venvPython -m pip install -r requirements.txt
+if (-not (Test-Path -LiteralPath .env)) { Set-Content -LiteralPath .env -Value 'ZRENT_INCOME_REGISTRY_INDEX=13139' -Encoding ascii }
+& $venvPython -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+   已有 `backend/.env` 时，确认其中 `ZRENT_INCOME_REGISTRY_INDEX=13139`。`backend/.env.example` 里是旧值 `13117`，不要直接复制。
 2. 在另一个 PowerShell 窗口启动前端：
 
 ```powershell
