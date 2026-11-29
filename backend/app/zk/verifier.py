@@ -5,13 +5,14 @@ from typing import Any, Protocol
 import httpx
 
 
-INCOME_REGISTRY_INDEX = 13117
 RESIDENCE_REGISTRY_INDEX = 13130
 INCOME_CREDENTIAL_TYPE = "SimulatedMonthlyIncome"
 INCOME_UPPER_BOUND = 1_000_000
 
 
-def build_income_policy(minimum_monthly_income: int) -> tuple[int, str, dict[str, Any]]:
+def build_income_policy(
+    minimum_monthly_income: int, *, registry_index: int
+) -> tuple[int, str, dict[str, Any]]:
     """Aligned with experiments/wallet-trial/trial.py policy()."""
     statement = {
         "type": "AttributeInRange",
@@ -19,7 +20,7 @@ def build_income_policy(minimum_monthly_income: int) -> tuple[int, str, dict[str
         "lower": minimum_monthly_income,
         "upper": INCOME_UPPER_BOUND,
     }
-    return INCOME_REGISTRY_INDEX, INCOME_CREDENTIAL_TYPE, statement
+    return registry_index, INCOME_CREDENTIAL_TYPE, statement
 
 
 class CryptoVerifierClient(Protocol):

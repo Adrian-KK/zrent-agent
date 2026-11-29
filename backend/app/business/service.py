@@ -335,7 +335,10 @@ class ZRentService:
         now = now_dt.isoformat()
         expires_at = (now_dt + timedelta(seconds=self.settings.zrent_request_ttl_seconds)).isoformat()
 
-        registry_index, credential_type, statement = build_income_policy(room["minimumMonthlyIncome"])
+        registry_index, credential_type, statement = build_income_policy(
+            room["minimumMonthlyIncome"],
+            registry_index=self.settings.zrent_income_registry_index,
+        )
         policy_snapshot = {
             "ruleVersion": room["ruleVersion"],
             "scope": "income_precheck",

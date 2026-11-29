@@ -21,12 +21,10 @@ from app.zk.verifier import (
 )
 
 
-FAKE_CRED_ID = "did:ccd:testnet:sci:13117:0/credentialEntry/" + "a" * 64
-
-
 class FakeVerifier:
-    def __init__(self, mode: str = "ok") -> None:
+    def __init__(self, mode: str = "ok", *, registry_index: int = 13117) -> None:
         self.mode = mode
+        self.credential_id = f"did:ccd:testnet:sci:{registry_index}:0/credentialEntry/" + "a" * 64
         self.calls: list[dict[str, Any]] = []
 
     def verify(self, presentation: dict[str, Any]) -> dict[str, Any]:
@@ -52,7 +50,7 @@ class FakeVerifier:
             "block": "0xblock_testnet_001",
             "credentialStatements": [
                 {
-                    "id": FAKE_CRED_ID,
+                    "id": self.credential_id,
                     "type": ["SimulatedMonthlyIncome"],
                     "statement": presentation["requestedStatement"],
                 }
@@ -68,6 +66,7 @@ def make_client(
     challenge_ttl: int = 600,
     request_ttl: int = 1800,
     probing_limit: int = 10,
+    registry_index: int = 13117,
 ) -> tuple[TestClient, Path, FakeVerifier]:
     db_file = tmp_path / "test_zrent.db"
     cfg = Settings(
@@ -76,9 +75,10 @@ def make_client(
         zrent_challenge_ttl_seconds=challenge_ttl,
         zrent_request_ttl_seconds=request_ttl,
         zrent_probing_max_distinct_rooms_per_hour=probing_limit,
+        zrent_income_registry_index=registry_index,
         zrent_agent_badge_mode=badge_mode,  # type: ignore[arg-type]
     )
-    zk = verifier or FakeVerifier()
+    zk = verifier or FakeVerifier(registry_index=registry_index)
     gate = AgentBadgeGate(mode=badge_mode)  # type: ignore[arg-type]
     app = create_app(settings=cfg, verifier=zk, badge_gate=gate)
     return TestClient(app), db_file, zk
@@ -119,8 +119,9 @@ def test_catalog_layout_7_enum_and_floor_skips_villas(tmp_path: Path) -> None:
     assert b02.json()["room"]["minimumMonthlyIncome"] == 20700
 
 
-def test_b02_positive_full_lifecycle_and_replay_protection(tmp_path: Path) -> None:
-    client, db_file, zk = make_client(tmp_path)
+@pytest.mark.parametrize("registry_index", [13117, 13139])
+def test_b02_positive_full_lifecycle_and_replay_protection(tmp_path: Path, registry_index: int) -> None:
+    client, db_file, zk = make_client(tmp_path, registry_index=registry_index)
 
     # 1. Create renter conversation binding
     conv = client.post(
@@ -195,6 +196,7 @@ def test_b02_positive_full_lifecycle_and_replay_protection(tmp_path: Path) -> No
     pr2 = client.get(f"/api/requests/{req_id}/proof-request", headers=renter_headers)
     assert pr1.status_code == 200 and pr2.status_code == 200
     assert pr1.json()["challenge"] == pr2.json()["challenge"]
+    assert pr1.json()["registryIndex"] == registry_index
     assert pr1.json()["statement"]["lower"] == 20700
 
     # 8. Renter submits raw presentation directly -> verified

@@ -1,6 +1,8 @@
 """Centralized typed configuration for ZRent FastAPI backend."""
 from pathlib import Path
 from typing import Literal
+
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +22,7 @@ class Settings(BaseSettings):
     zrent_service_token: str = "zrent-dev-service-token-change-me"
     zrent_concordium_verifier_url: str = "https://web3id-verifier.testnet.concordium.com/v0/verify"
     zrent_concordium_network: str = "testnet"
+    zrent_income_registry_index: int = Field(default=13117, ge=0)
     zrent_enable_facilities: bool = False
     zrent_enable_site_access: bool = False
     zrent_challenge_ttl_seconds: int = 600
