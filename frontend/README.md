@@ -75,6 +75,37 @@ $body = @{ action = 'income_precheck'; target = @{ roomId = 'C03' } } | ConvertT
 
 ### 当前状态
 
-- 真钱包出证（33,600 美元以上凭证通过）尚未联调，原因是测试凭证未到位；上表中「未取得合格证明」用联调按钮样例联调。
+- 真钱包（Testnet，登记号 13181，22,500 美元凭证）已联调：C03 未取得合格证明、B02 通过，刷新后结果都在。过程和截图见 [真钱包联调记录](../docs/evidence/2026-11-30-stage1-c03-real-wallet.md)。
+- 真钱包里点 Reject 会被当作「取消」，卡停在「等待钱包」。落到「未取得合格证明」要用联调按钮，因为钱包的「条件不满足」提示页面拿不到。
 - 「选择其他房源」按钮暂为禁用，房源列表页未做。
-- 钱包「用户取消」按错误消息关键词判断，真钱包的实际措辞待核对。
+
+## B02 入住凭证卡本地联调
+
+入口 `http://127.0.0.1:5173/b02`，不需要申请编号。页面每 3 秒查一次 `GET /api/me/residency`，读到 `issued` 就停止；查询失败时保留原卡并提示，继续重试。租客身份默认 `renter-demo-b02`，可用环境变量 `VITE_ZRENT_B02_USER` 改。
+
+| `credentialStatus` | 卡片显示 |
+| --- | --- |
+| `not_started` | 等待物业确认入住 |
+| `pending_issuance` | 入住已确认，居住凭证待签发 |
+| `issued` | 居住凭证已签发 |
+
+### 只看页面（样例）
+
+仅 `npm run dev` 可用：`/b02?mock=before`、`?mock=pending`、`?mock=issued`，页面上的按钮可切换三种状态，不请求后端。
+
+### 对着后端看自动更新
+
+需要含 `/api/me/residency` 的后端（联调分支 `codex/frontend-zrent-handoff`，C03 联调分支 `codex/s1-wallet-proof-expiry` 没有这个接口）。在 `backend/` 下，用同一个 `ZRENT_DB_PATH` 先造测试入住，启动时设本地 `ZRENT_PROPERTY_SERVICE_TOKEN`：
+
+```powershell
+python -m app.db.seed_demo_residency
+$h = @{ 'X-ZRent-Property-Token' = '<本地令牌>'; 'Idempotency-Key' = 'b02-confirm-' + [guid]::NewGuid().ToString('N') }
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/property/occupancies/occ-demo-b02/confirm -Headers $h -ContentType 'application/json' -Body '{"expectedVersion":1}'
+```
+
+确认后打开着的 `/b02` 会在几秒内自动从「等待」变成「待签发」，不用刷新。
+
+### 当前状态
+
+- 已用本地后端验证：物业确认后自动变成「待签发」；把本地测试库的签发状态手改成 `issued` 后，不刷新自动变成「已签发」，刷新后结果仍在。
+- **真签发未验证。** 「已签发」是手改本地库模拟的，真实签发要等对接方的签发服务，联调时再看。
