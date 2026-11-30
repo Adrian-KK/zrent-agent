@@ -9,7 +9,9 @@ type LoadState =
   | { kind: "ready"; request: ZRentRequest };
 
 function idFromUrl(): string | null {
-  return new URLSearchParams(window.location.search).get("requestId");
+  const { pathname, search } = window.location;
+  const verificationPath = /^\/verify\/([^/]+)$/.exec(pathname);
+  return verificationPath?.[1] ?? new URLSearchParams(search).get("requestId");
 }
 
 export function C03Page() {
