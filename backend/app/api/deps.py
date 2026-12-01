@@ -1,13 +1,33 @@
 """Trusted caller authentication and ConversationBinding resolution."""
 import uuid
+from secrets import compare_digest
 from fastapi import Header, Request
 
 from app.business.contracts import NextAction
-from app.business.service import CallerContext, DomainError, ZRentService
+from app.business.service import CallerContext, DomainError, PropertyCaller, ZRentService
 
 
 def get_service(request: Request) -> ZRentService:
     return request.app.state.zrent_service
+
+
+def resolve_property_caller(
+    request: Request,
+    x_zrent_property_token: str | None = Header(default=None),
+    x_trace_id: str | None = Header(default=None),
+) -> PropertyCaller:
+    svc = get_service(request)
+    secret = svc.settings.zrent_property_service_token
+    expected = secret.get_secret_value() if secret is not None else ""
+    if not expected or not x_zrent_property_token or not compare_digest(
+        x_zrent_property_token.encode(), expected.encode()
+    ):
+        raise DomainError(403, "permission_denied", "确认入住需要物业专用身份。")
+
+    return PropertyCaller(
+        property_id=svc.catalog.community["id"],
+        trace_id=x_trace_id or f"trc_{uuid.uuid4().hex[:12]}",
+    )
 
 
 def resolve_caller(

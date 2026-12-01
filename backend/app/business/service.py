@@ -15,9 +15,11 @@ from app.business.contracts import (
     CalendarSyncStatus,
     CardRef,
     NextAction,
+    OccupancyConfirmation,
     ProofStatus,
     RequestAction,
     RequestEnvelope,
+    ResidencyStatus,
     WaitReason,
 )
 from app.config import Settings
@@ -60,6 +62,12 @@ class CallerContext:
     conversation_id: str | None = None
     runtime_session_id: str | None = None
     trace_id: str = ""
+
+
+@dataclass(frozen=True)
+class PropertyCaller:
+    property_id: str
+    trace_id: str
 
 
 def _utc_now() -> datetime:
@@ -108,8 +116,9 @@ class ZRentService:
         *,
         user_id: str,
         runtime_session_id: str | None = None,
+        conversation_id: str | None = None,
     ) -> dict[str, Any]:
-        conversation_id = f"conv_{uuid.uuid4().hex[:16]}"
+        conversation_id = conversation_id or self.new_conversation_id()
         rt_session = runtime_session_id or f"rts_{uuid.uuid4().hex[:16]}"
         now = _utc_now().isoformat()
         with self.db.write_transaction() as conn:
@@ -136,6 +145,10 @@ class ZRentService:
             "createdAt": now,
         }
 
+    @staticmethod
+    def new_conversation_id() -> str:
+        return f"conv_{uuid.uuid4().hex[:16]}"
+
     def resolve_runtime_session(self, runtime_session_id: str) -> dict[str, Any] | None:
         with self.db.read() as conn:
             row = conn.execute(
@@ -143,6 +156,31 @@ class ZRentService:
                 (runtime_session_id,),
             ).fetchone()
             return dict(row) if row else None
+
+    def conversation_runtime_session(self, caller: CallerContext, conversation_id: str) -> str:
+        with self.db.read() as conn:
+            row = conn.execute(
+                """
+                SELECT runtime_session_id FROM conversations
+                WHERE conversation_id = ? AND user_id = ? AND status = 'active'
+                """,
+                (conversation_id, caller.user_id),
+            ).fetchone()
+            if row is None:
+                raise DomainError(404, "not_found_or_not_owned", "会话不存在或无权访问。")
+            return row["runtime_session_id"]
+
+    def bind_runtime_session(self, caller: CallerContext, conversation_id: str, session_id: str) -> None:
+        with self.db.write_transaction() as conn:
+            update = conn.execute(
+                """
+                UPDATE conversations SET runtime_session_id = ?
+                WHERE conversation_id = ? AND user_id = ? AND status = 'active'
+                """,
+                (session_id, conversation_id, caller.user_id),
+            )
+            if update.rowcount != 1:
+                raise DomainError(404, "not_found_or_not_owned", "会话不存在或无权访问。")
 
     def create_run(
         self,
@@ -159,7 +197,7 @@ class ZRentService:
                 "SELECT * FROM conversations WHERE conversation_id = ?",
                 (conversation_id,),
             ).fetchone()
-            if not conv or conv["user_id"] != caller.user_id:
+            if not conv or conv["user_id"] != caller.user_id or conv["status"] != "active":
                 raise DomainError(404, "not_found_or_not_owned", "会话不存在或无权访问。")
 
             existing = conn.execute(
@@ -226,7 +264,7 @@ class ZRentService:
                 """
                 UPDATE conversation_runs
                 SET status = ?, wait_reason = ?, result_json = ?, error_code = ?, updated_at = ?
-                WHERE run_id = ?
+                WHERE run_id = ? AND status = 'running'
                 """,
                 (
                     status,
@@ -276,6 +314,7 @@ class ZRentService:
             "ok": True,
             "runId": row["run_id"],
             "conversationId": row["conversation_id"],
+            "statusUrl": f"/api/conversations/{row['conversation_id']}/runs/{row['run_id']}",
             "status": row["status"],
             "waitReason": row["wait_reason"],
             "result": json.loads(row["result_json"]) if row["result_json"] else None,
@@ -1211,6 +1250,118 @@ class ZRentService:
             else None
         )
         return {"ok": True, "items": items, "nextCursor": next_cursor}
+
+    # ---------- Property Occupancy and Tenant Residency ----------
+
+    def confirm_occupancy(
+        self,
+        *,
+        caller: PropertyCaller,
+        occupancy_id: str,
+        expected_version: int,
+        operation_id: str,
+    ) -> OccupancyConfirmation:
+        principal = f"property:{caller.property_id}"
+        action = "occupancy_confirm"
+        payload_hash = _canonical_hash({"occupancyId": occupancy_id, "expectedVersion": expected_version})
+
+        with self.db.write_transaction() as conn:
+            occupancy = conn.execute(
+                """
+                SELECT occupancies.version, occupancies.confirmed_at, leases.room_id,
+                       leases.status AS lease_status, leases.starts_at, leases.ends_at,
+                       leases.holder_ref, credential_issues.issue_id
+                FROM occupancies
+                JOIN leases USING (lease_id)
+                LEFT JOIN credential_issues USING (occupancy_id)
+                WHERE occupancies.occupancy_id = ? AND leases.property_id = ?
+                """,
+                (occupancy_id, caller.property_id),
+            ).fetchone()
+            if occupancy is None:
+                raise DomainError(404, "not_found_or_not_owned", "入住记录不存在或无权访问。")
+
+            operation = conn.execute(
+                "SELECT payload_hash FROM operations WHERE principal = ? AND action = ? AND operation_id = ?",
+                (principal, action, operation_id),
+            ).fetchone()
+            if operation is not None:
+                if operation["payload_hash"] != payload_hash:
+                    raise DomainError(409, "idempotency_conflict", "相同的 Idempotency-Key 不能用于不同的入住确认。")
+                return OccupancyConfirmation(
+                    occupancyId=occupancy_id,
+                    version=occupancy["version"],
+                    confirmedAt=occupancy["confirmed_at"],
+                    credentialIssueId=occupancy["issue_id"],
+                )
+
+            if occupancy["version"] != expected_version or occupancy["confirmed_at"] is not None:
+                raise DomainError(409, "stale_version", "入住记录已更新，请刷新后再确认。")
+
+            now_dt = _utc_now()
+            if occupancy["lease_status"] != "active" or not (
+                _parse_iso(occupancy["starts_at"]) <= now_dt < _parse_iso(occupancy["ends_at"])
+            ):
+                raise DomainError(409, "lease_not_active", "租约未生效或已失效，请核对租约后再确认入住。")
+
+            now = now_dt.isoformat()
+            issue_id = f"issue_{uuid.uuid4().hex[:16]}"
+            new_version = occupancy["version"] + 1
+            conn.execute(
+                "UPDATE occupancies SET version = ?, confirmed_at = ? WHERE occupancy_id = ?",
+                (new_version, now, occupancy_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO credential_issues (issue_id, occupancy_id, holder_ref, status, created_at)
+                VALUES (?, ?, ?, 'pending_issuance', ?)
+                """,
+                (issue_id, occupancy_id, occupancy["holder_ref"], now),
+            )
+            conn.execute(
+                """
+                INSERT INTO operations (principal, action, operation_id, payload_hash,
+                                        resource_kind, resource_id, status, created_at)
+                VALUES (?, ?, ?, ?, 'occupancy', ?, 'committed', ?)
+                """,
+                (principal, action, operation_id, payload_hash, occupancy_id, now),
+            )
+            write_audit_event(
+                conn,
+                trace_id=caller.trace_id,
+                actor_type="property",
+                event_type="property.occupancy_confirmed",
+                outcome="pending_issuance",
+                operation_id=operation_id,
+                metadata={"roomId": occupancy["room_id"], "version": new_version},
+            )
+            return OccupancyConfirmation(
+                occupancyId=occupancy_id,
+                version=new_version,
+                confirmedAt=now,
+                credentialIssueId=issue_id,
+            )
+
+    def get_residency_status(self, *, caller: CallerContext) -> ResidencyStatus:
+        now = _utc_now().isoformat()
+        with self.db.read() as conn:
+            row = conn.execute(
+                """
+                SELECT credential_issues.status
+                FROM leases
+                JOIN occupancies USING (lease_id)
+                JOIN credential_issues USING (occupancy_id)
+                WHERE leases.user_id = ? AND leases.property_id = ? AND leases.status = 'active'
+                      AND leases.starts_at <= ? AND leases.ends_at > ?
+                      AND occupancies.confirmed_at IS NOT NULL
+                ORDER BY occupancies.confirmed_at DESC, occupancies.occupancy_id DESC
+                LIMIT 1
+                """,
+                (caller.user_id, self.catalog.community["id"], now, now),
+            ).fetchone()
+        if row is None:
+            return ResidencyStatus()
+        return ResidencyStatus(occupancyStatus="confirmed", credentialStatus=row["status"])
 
     # ---------- Internal Write-Unknown Reconciliation ----------
 

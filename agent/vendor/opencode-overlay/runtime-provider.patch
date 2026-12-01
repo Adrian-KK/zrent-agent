@@ -1,0 +1,71 @@
+diff --git a/packages/cli/src/server-process.ts b/packages/cli/src/server-process.ts
+index 131b23f..eb181e0 100644
+--- a/packages/cli/src/server-process.ts
++++ b/packages/cli/src/server-process.ts
+@@ -46,6 +46,7 @@ export const run = Effect.fnUntraced(function* (options: Options) {
+ })
+
+ const processEffect = Effect.fnUntraced(function* (options: Options) {
++  const zrentMode = process.env.ZRENT_MODE === "1"
+   const inherited = process.env.OPENCODE_PTY_HANDOFF
+   delete process.env.OPENCODE_PTY_HANDOFF
+   const handoff =
+@@ -119,21 +120,29 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
+             file: process.env.OPENCODE_MODELS_PATH,
+             fetch: !truthy(process.env.OPENCODE_DISABLE_MODELS_FETCH),
+           },
+-          config: {
+-            directory: process.env.OPENCODE_CONFIG_DIR,
+-            project: !truthy(
+-              process.env.OPENCODE_CONFIG_PROJECT_DISABLE ?? process.env.OPENCODE_DISABLE_PROJECT_CONFIG,
+-            ),
+-            // Config reads .claude only for skills; CLAUDE.md is gated under instructions.
+-            claude: !(
+-              truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE) ||
+-              truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS)
+-            ),
+-            file: process.env.OPENCODE_CONFIG,
+-            content: process.env.OPENCODE_CONFIG_CONTENT,
+-          },
++          config: zrentMode
++            ? {
++                system: false,
++                global: false,
++                project: false,
++                claude: false,
++                content: process.env.OPENCODE_CONFIG_CONTENT,
++              }
++            : {
++                directory: process.env.OPENCODE_CONFIG_DIR,
++                project: !truthy(
++                  process.env.OPENCODE_CONFIG_PROJECT_DISABLE ?? process.env.OPENCODE_DISABLE_PROJECT_CONFIG,
++                ),
++                // Config reads .claude only for skills; CLAUDE.md is gated under instructions.
++                claude: !(
++                  truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE) ||
++                  truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS)
++                ),
++                file: process.env.OPENCODE_CONFIG,
++                content: process.env.OPENCODE_CONFIG_CONTENT,
++              },
+           instructions: {
+-            claude: !(
++            claude: !zrentMode && !(
+               truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE) ||
+               truthy(process.env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT)
+             ),
+diff --git a/packages/core/src/plugin/provider.ts b/packages/core/src/plugin/provider.ts
+index f08ae55..7e00006 100644
+--- a/packages/core/src/plugin/provider.ts
++++ b/packages/core/src/plugin/provider.ts
+@@ -1,3 +1,4 @@
++import { ConfigProviderPlugin } from "../config/plugin/provider.js"
+ import { AmazonBedrockPlugin } from "./provider/amazon-bedrock.js"
+ import { AzurePlugin } from "./provider/azure.js"
+ import { CerebrasPlugin } from "./provider/cerebras.js"
+@@ -61,4 +62,5 @@ export const ProviderPlugins: PluginInternal.InternalPlugin[] = [
+   XAIPlugin,
+   ZenmuxPlugin,
+   ClaudeAgentPlugin,
++  ...(process.env.ZRENT_MODE === "1" ? [ConfigProviderPlugin.Plugin] : []),
+ ]

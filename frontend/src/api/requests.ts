@@ -1,9 +1,9 @@
 // 浏览器 API 适配：只负责和后端说话，不碰界面。
 export const API_BASE =
-  (import.meta.env.VITE_ZRENT_API as string | undefined) ?? "http://127.0.0.1:8000";
+  ((import.meta.env.VITE_ZRENT_API as string | undefined)?.trim() || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
-// 联调用的本地测试身份，所有请求都带同一个。
-export const TEST_USER_ID = "c03-ui-test";
+// The confirmation page must use the same local renter as the CLI that created the request.
+const DEV_USER_ID = (import.meta.env.VITE_ZRENT_DEV_USER as string | undefined)?.trim() || "demo-renter";
 
 export interface CardRef {
   kind: string;
@@ -49,7 +49,7 @@ export class ApiError extends Error {
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: { "X-ZRent-User-Id": TEST_USER_ID, ...(init.headers ?? {}) },
+    headers: { "X-ZRent-User-Id": DEV_USER_ID, ...(init.headers ?? {}) },
   });
   const body = await res.json().catch(() => null);
   if (!res.ok) {

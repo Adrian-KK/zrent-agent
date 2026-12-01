@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError } from "../api/requests";
+import { API_BASE, ApiError } from "../api/requests";
 import { getResidency, type CredentialStatus, type Residency } from "../api/residency";
 import styles from "./C03Card.module.css";
 
@@ -63,7 +63,7 @@ export function B02Card({ fixed, children }: Props) {
         const message =
           err instanceof ApiError
             ? `${err.message}（${err.code}）`
-            : "连不上后端，请确认 http://127.0.0.1:8000 已启动";
+            : `连不上后端，请确认 ${API_BASE} 已启动`;
         // 没读到过状态就整张卡报错；已经有卡就只提示，继续轮询。
         setResidency((r) => {
           if (r) setNotice("暂时没查到最新状态，会自动重试。");

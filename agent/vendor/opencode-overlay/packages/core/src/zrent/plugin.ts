@@ -2,7 +2,7 @@ export * as ZRentPlugin from "./plugin.js"
 
 import { define } from "@opencode/plugin/effect/plugin"
 import { Tool as ToolSchema } from "@opencode/schema/tool"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -235,6 +235,20 @@ const RequestIdInput = Schema.Struct({
   requestId: Schema.String,
 })
 
+const decodeIncomeConfirmation = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    action: Schema.Literal("income_precheck"),
+    requestId: Schema.NonEmptyString,
+    version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+    proofStatus: Schema.Literal("not_started"),
+    businessStatus: Schema.Literal("awaiting_confirmation"),
+    waitReason: Schema.Literal("waiting_user"),
+    nextAction: Schema.Literal("open_confirm_card"),
+    cardRef: Schema.Struct({ kind: Schema.Literal("request"), id: Schema.NonEmptyString }),
+  }),
+)
+
 /** C2: Registers the 4 S1 business tools directly via ctx.tool.transform (codemode: false). */
 export const ToolsPlugin = define({
   id: "zrent.tools",
@@ -309,11 +323,16 @@ export const ToolsPlugin = define({
                 body: { action: "income_precheck", target: { roomId: input.roomId } },
               })
               const clean = redactObject(resp.body)
+              const confirmation = decodeIncomeConfirmation(clean)
+              const pause =
+                (resp.status === 200 || resp.status === 201) &&
+                Option.isSome(confirmation) &&
+                confirmation.value.requestId === confirmation.value.cardRef.id
               return {
                 content: JSON.stringify(clean),
                 metadata: {
                   status: resp.status,
-                  waitReason: (clean as Record<string, unknown>).waitReason ?? "waiting_user",
+                  ...(pause ? { waitReason: "waiting_user", zrentPauseTurn: true } : {}),
                 },
               }
             },

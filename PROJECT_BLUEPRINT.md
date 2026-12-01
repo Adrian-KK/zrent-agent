@@ -1,6 +1,7 @@
 # ZRent Agent 项目开发蓝图
 
-> 创建日期：2026-11-24；最近更新：2026-11-28。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，OpenCode 专用 Agent 执行基线、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)，源码接入与预约扩展细化见 [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md)。  
+> 创建日期：2026-11-24；最近更新：2026-12-01。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，OpenCode 专用 Agent 执行基线、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)，源码接入与预约扩展细化见 [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md)。
+>
 > 当前事实：正式应用（React / OpenCode 运行层 / FastAPI）仍待实现。当前仓库包含共享房源数据（`demo/`）、单租客钱包实验（`experiments/wallet-trial/`）和可独立运行的[本地 RAG 与会话记忆原型](experiments/rag-memory/README.md)。
 
 ## 一、决策点总览
@@ -51,8 +52,8 @@
 
 | 目标模块 | 职责与边界 | 当前状态 |
 | --- | --- | --- |
-| `frontend/src/pages/`、`wallet/` | 房源、聊天、确认、物业入住、停车和评价页面；钱包逐笔确认 | ⬜ 仅有 HTML 实验可参考 |
-| `frontend/cli/`、`frontend/shared/` | 终端交互、GUI 跳转和共享类型、状态映射 | ⬜ 待实现 |
+| `frontend/src/pages/`、`frontend/src/wallet/` | 收入预检确认、钱包出证、B02 入住凭证状态 | 交接页已接入本地工作区 |
+| `frontend/cli/`、`frontend/shared/` | 终端交互、GUI 跳转和共享类型、状态映射 | CLI 本地版已实现；共享客户端与类型待接入 |
 | OpenCode 专用运行层（C1–C5） | ZRent 独立启动入口、默认 Agent、源码内置工具、任务暂停恢复、上下文与脱敏边界 | ⬜ 源码固定与改装待实现 |
 | `backend/app/business/` | 房源规则与快照、授权、申请、租约、入住、居民服务、幂等与回执 | ⬜ 从实验提取 |
 | `backend/app/trust/` | 登记状态、卡片完整性、Badge 后端强制核验与调用身份绑定 | ⬜ 待测试网联调 |
@@ -110,6 +111,22 @@ python -B experiments/wallet-trial/trial.py
 页面：`http://127.0.0.1:8773`；共享数据：`/catalog`。需要匹配的测试凭证和 Concordium 钱包才能进行真实证明。业务测试使用模拟验证响应；此处不新增未实现的 React / OpenCode / FastAPI 启动命令。
 
 ## 六、更新日志
+
+### 2026-12-01
+
+- 核对团队 11 月 30 日 B02 真实 Testnet 钱包验收记录。同一申请在浏览器、原 OpenCode 对话和 FastAPI 查单中均验证通过，后端为 `d39b11b`，收入凭证登记合约为 `13139:0`。本轮使用原生 OpenCode 和脚本化测试模型。浏览器 `/verify/<requestId>` 路径适配已提交到前端交接分支，统一交付版本与真实模型工具选择待联调。[验收记录及前端适配](https://github.com/Adrian-KK/zrent-agent/commit/96d85e8ce845a4b05cb6d3960c8bec8da4fba12d)
+- 将前端交接分支 `96d85e8` 的确认页、入住凭证页及验收记录接入现有 Agent、CLI 与 FastAPI 工作区。网页版确认页和 CLI 默认同用 `demo-renter`，保留按环境变量指定联调账号。已验证 CLI 发起 B02 后可用同一编号从前端 API 读取，跨租客查询仍返回 404，网页构建与后端、CLI 回归通过。[网页与 CLI 联调](frontend/README.md#网页与-cli-联调)
+
+### 2026-11-30
+
+- 以共同 S1 基线 `0a98fb1` 为起点，将 `d39b11b` 的业务后端与本地 OpenCode 会话执行接入同一个 FastAPI 应用。保留收入凭证登记配置、证明过期处理、物业确认与入住凭证签发进度，以及会话 Run、SSE 和确认卡。19 项后端测试及 3 项 CLI 测试通过。用实际 CLI、原生 OpenCode 和脚本化测试模型发起 B02 预检，收到确认卡并按同一编号查回等待确认状态。当前为本地工作区集成。[后端联调说明](backend/README.md#本地-agent-对话联调)
+
+### 2026-11-29
+
+- 在 PR #9 的 S1 基础上补齐原生 OpenCode 确认卡停轮。运行时持久化有效确认卡后结束本轮，后续查询按原申请编号读取后端。见 [OpenCode Overlay 与验证入口](agent/vendor/README.md)。当前为分支实现，真实测试网钱包联调待补。
+- 接入产品 Run 与 OpenCode 原生会话。后端建立可信会话绑定，保存终态和确认卡，支持 JSON、SSE、重试与取消。分支已用原生 OpenCode、FastAPI 和本机脚本化模型验证 B02 草稿停轮、确认后等待钱包、模拟钱包取消后查回同一申请。[本地联调入口](backend/README.md#本地-agent-对话联调)
+- 确认 ZRent 采用独立的产品和终端入口，OpenCode 暂负责内部执行。本地分支提供 `zrent` 交互式入口，消费产品 Run、确认卡和申请状态接口。[终端使用说明](frontend/README.md#本地终端入口)
+- 本地工作区更新 CLI 品牌欢迎页、启动连通提示、提问区、命令补全和会话操作。申请卡显示中文办理与证明状态，以及确认或提交证明的浏览器入口。[终端使用说明](frontend/README.md#本地终端入口)
 
 ### 2026-11-28
 

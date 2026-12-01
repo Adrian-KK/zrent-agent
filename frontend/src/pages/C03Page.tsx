@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, getRequest, type ZRentRequest } from "../api/requests";
+import { API_BASE, ApiError, getRequest, type ZRentRequest } from "../api/requests";
 import { C03Card } from "../components/C03Card";
 
 type LoadState =
@@ -10,7 +10,7 @@ type LoadState =
 
 function idFromUrl(): string | null {
   const { pathname, search } = window.location;
-  const verificationPath = /^\/verify\/([^/]+)$/.exec(pathname);
+  const verificationPath = /^\/verify\/([A-Za-z0-9_-]+)\/?$/.exec(pathname);
   return verificationPath?.[1] ?? new URLSearchParams(search).get("requestId");
 }
 
@@ -30,7 +30,7 @@ export function C03Page() {
         const message =
           err instanceof ApiError
             ? `${err.message}（${err.code}）`
-            : "连不上后端，请确认 http://127.0.0.1:8000 已启动";
+            : `连不上后端，请确认 ${API_BASE} 已启动`;
         setState({ kind: "error", message });
       });
     return () => {
@@ -40,7 +40,7 @@ export function C03Page() {
 
   switch (state.kind) {
     case "no-id":
-      return <p>缺少申请编号。请用 /c03?requestId=你的申请编号 打开。</p>;
+      return <p>缺少申请编号。请使用 ZRent 返回的浏览器确认链接打开此页。</p>;
     case "loading":
       return <p>正在加载申请…</p>;
     case "error":
@@ -59,7 +59,11 @@ export function C03Page() {
           }
           onRestart={(next) => {
             // 换成新草稿，并把新编号写进地址栏，刷新后还是这一笔。
-            window.history.pushState(null, "", `/c03?requestId=${encodeURIComponent(next.requestId)}`);
+            const id = encodeURIComponent(next.requestId);
+            const nextPath = window.location.pathname.startsWith("/verify/")
+              ? `/verify/${id}`
+              : `/c03?requestId=${id}`;
+            window.history.pushState(null, "", nextPath);
             setRequestId(next.requestId);
             setState({ kind: "ready", request: next });
           }}
