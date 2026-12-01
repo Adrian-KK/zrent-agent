@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MOCK_RESIDENCY } from "../api/residency";
 import { B02Card } from "../components/B02Card";
 import styles from "../components/C03Card.module.css";
@@ -14,6 +14,10 @@ function mockFromUrl(): MockKey | null {
 
 export function B02Page() {
   const [mock, setMock] = useState<MockKey | null>(mockFromUrl);
+
+  useEffect(() => {
+    document.title = "ZRent B02 入住凭证";
+  }, []);
 
   if (!mock) return <B02Card />;
 
