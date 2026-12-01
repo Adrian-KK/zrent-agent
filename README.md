@@ -1,5 +1,13 @@
 # ZRent Agent
 
+## 第一阶段交接 · 2026-12-01
+
+团队从 `codex/stage1-baseline` 获取第一阶段代码。第二阶段的新任务可从此分支另开工作分支。
+
+- **启动与操作**　按[后端启动说明](backend/README.md)启动 FastAPI 和 OpenCode，再按[网页与 CLI 说明](frontend/README.md)启动客户端。收入登记号需与所用测试凭证匹配。
+- **收入预检**　[Agent 建单至 B02 钱包验收](docs/evidence/2026-11-30-stage1-b02-integrated.md)记录了同一申请的建单、钱包确认和原对话查回。此前联调采用脚本化模型和真实测试钱包。[B02 与 C03 正反例](docs/evidence/2026-11-30-stage1-c03-real-wallet.md)记录了同一张凭证的两种结果。C03 的最终状态由开发环境按钮记录。
+- **入住签发交接**　见[居住凭证页面](frontend/README.md#b02-入住凭证卡本地联调)、[签发接口](backend/app/issuer/README.md)和[历史交接样例](https://github.com/Adrian-KK/zrent-agent/tree/d39b11b0c9b44c7f6762b96dc15fc68c63cd6c7a/docs/frontend-handoff)。真实 Badge 查询、正式停车和评价流程仍待后续联调。
+
 为 Concordium Trusted Agents Hackathon 开发的租住隐私验证助手。租客可以**筛选房源并核验收入资格、入住后申请居民停车、发表带“已验证在住”标签的社区评价**。ZRent 专用 Agent 负责协调租住任务，业务服务控制授权、资格核验与写入，租客在 Concordium 钱包中逐笔确认每次证明。
 
 **完整版本统一包含收入预检、物业确认入住、居住凭证签发、普通停车和住户评价。** 开发按业务依赖逐步接通，同一版本形成完整流程；先跑通收入预检是实施顺序，不代表把入住、签发、停车或评价移出本版。停车与评价在取得有效居住凭证后各自发起证明，可并行实现，评价不要求先申请停车。
