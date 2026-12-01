@@ -6,7 +6,7 @@
 
 ## 框架接入细化（2026-11-28）
 
-见 [Phase 03 源码接入与目标目录](../docs/plans/phase03-zrent-agent-framework-draft.md) 和 [14 个 Tool/API 契约](../docs/plans/phase03-tool-api-contracts.md)。按 [OpenCode 源码复现步骤](vendor/README.md) 安装固定的 2.4.1 提交 `59af60fbf44b6144e1c2e1051e7f8fd576c8d8d9`、应用 Overlay 并运行测试，核心路径为 `packages/core/src/`。
+见 [Phase 03 源码接入与目标目录](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md) 和 [14 个 Tool/API 契约](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-tool-api-contracts.md)。按 [OpenCode 源码复现步骤](vendor/README.md) 安装固定的 2.4.1 提交 `59af60fbf44b6144e1c2e1051e7f8fd576c8d8d9`、应用 Overlay 并运行测试，核心路径为 `packages/core/src/`。
 
 按 C1–C5 增加专用装配、`ctx.tool.transform` 内置工具、业务 Skill 白名单、可信会话绑定与任务暂停恢复；关闭编码工具、配置/指令自动发现和任意插件。工具最终校验/脱敏覆盖 `execute.after` 之后的返回及持久化边界。业务状态以 FastAPI/SQLite 为准，不以聊天记录代替授权。原第一阶段目标与截止保持。
 

@@ -11,7 +11,7 @@
 | GUI | React 网页。用户看房、聊天、确认用途、唤起钱包和查看结果。物业和入场各有独立页面 |
 | CLI | ZRent 独立终端入口。登录、查房、聊天、查本人申请，遇到确认时打开 GUI。用户返回终端可查原申请 |
 
-本地版已支持 `zrent` 交互聊天、`/status` 查看申请、按会话 ID 续接和 Ctrl+C 停止本轮。终端显示独立的办理状态与证明状态，并在需要确认或提交证明时显示浏览器入口。终端只连接 ZRent 产品 API，OpenCode 作为服务端内部运行时。正式登录、结构化输出和浏览器钱包交接沿用 [GUI/CLI 契约](../docs/plans/phase03-tool-api-contracts.md#45-guicli-接入契约)。
+本地版已支持 `zrent` 交互聊天、`/status` 查看申请、按会话 ID 续接和 Ctrl+C 停止本轮。终端显示独立的办理状态与证明状态，并在需要确认或提交证明时显示浏览器入口。终端只连接 ZRent 产品 API，OpenCode 作为服务端内部运行时。正式登录、结构化输出和浏览器钱包交接沿用 [GUI/CLI 契约](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-tool-api-contracts.md#45-guicli-接入契约)。
 
 ## 本地终端入口
 

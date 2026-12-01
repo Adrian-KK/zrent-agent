@@ -1,8 +1,8 @@
 # ZRent Agent 项目开发蓝图
 
-> 创建日期：2026-11-24；最近更新：2026-12-01。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，OpenCode 专用 Agent 执行基线、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)，源码接入与预约扩展细化见 [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md)。
+> 创建日期：2026-11-24；最近更新：2026-12-01。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，OpenCode 专用 Agent 执行基线、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)，源码接入与预约扩展细化见 [Phase 03](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md)。
 >
-> 当前事实：正式应用（React / OpenCode 运行层 / FastAPI）仍待实现。当前仓库包含共享房源数据（`demo/`）、单租客钱包实验（`experiments/wallet-trial/`）和可独立运行的[本地 RAG 与会话记忆原型](experiments/rag-memory/README.md)。
+> 第一阶段实现与验收以 [Stage One 交接首页](README.md) 为准。以下内容保留总体设计和历史进度，供后续开发查阅。
 
 ## 一、决策点总览
 
@@ -71,11 +71,11 @@
 
 ## 三、实施进度
 
-2026-11-28 已完成框架文档细化，详见 [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md) 和 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)：目标采用 SQLite 权威预约、日历异步投影、资格/业务/同步状态分离，以及真实用户确认和入场持有人绑定。均为待实现设计，不改变下表的主线状态。
+2026-11-28 已完成框架文档细化，详见 [Phase 03](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md) 和 [Tool/API 契约](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-tool-api-contracts.md)：目标采用 SQLite 权威预约、日历异步投影、资格/业务/同步状态分离，以及真实用户确认和入场持有人绑定。均为待实现设计，不改变下表的主线状态。
 
-Phase 03 的 [业务工作流](docs/plans/phase03-zrent-agent-framework-draft.md#31-业务工作流与状态迁移) 由 OpenCode 处理对话、草稿和工具调用，FastAPI 按已校验状态推进业务，从 SQLite 的申请、验证尝试和操作记录恢复。修订版 6 补充[工具选择与调度](docs/plans/phase03-zrent-agent-framework-draft.md#43-工具注册选择与调度)、调用预算及草稿写入核对，联调后确定配置初值是否适用。
+Phase 03 的 [业务工作流](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md#31-业务工作流与状态迁移) 由 OpenCode 处理对话、草稿和工具调用，FastAPI 按已校验状态推进业务，从 SQLite 的申请、验证尝试和操作记录恢复。修订版 6 补充[工具选择与调度](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md#43-工具注册选择与调度)、调用预算及草稿写入核对，联调后确定配置初值是否适用。
 
-已完成正式应用 Phase：暂无。现有成果是范围与集合证明实验、共享房源和业务规则测试；历史真实钱包记录保留在 [README](README.md#开发与测试进度)。
+已完成正式应用 Phase：暂无。现有成果是范围与集合证明实验、共享房源和业务规则测试；历史真实钱包记录保留在 [README](README.md)。
 
 | 递进步骤 | 当前证据 | 状态 |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ python -B experiments/wallet-trial/trial.py
 
 ### 2026-11-28
 
-- 修订 [第一版 Agent 框架](docs/plans/phase03-zrent-agent-framework-draft.md) 与 [Tool/API 契约](docs/plans/phase03-tool-api-contracts.md)。基于 OpenCode 2.4.1 与日历 Agent 源码核对 C1–C5 接入，参考生产级 Agent 开发文档补充对话 Run、SSE、会话并发、工具限时重试、A2A 任务生命周期和分层验收。预约同步按设施时段投影。当前为设计，正式应用待实现。
+- 修订 [第一版 Agent 框架](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md) 与 [Tool/API 契约](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-tool-api-contracts.md)。基于 OpenCode 2.4.1 与日历 Agent 源码核对 C1–C5 接入，参考生产级 Agent 开发文档补充对话 Run、SSE、会话并发、工具限时重试、A2A 任务生命周期和分层验收。预约同步按设施时段投影。当前为设计，正式应用待实现。
 - Phase 03 修订版 4 将开发习惯落实为分模块评审约定，补充 GUI、CLI 的认证、接口复用、钱包确认交接与跨端验收。
 - Phase 03 修订版 5 补齐工作流节点、结构化结果、等待与幂等恢复契约，新增崩溃窗口、旧验证结果和签发响应丢失的验收场景。
 - Phase 03 修订版 6 根据工具开发章节细化场景注册、参数与输出、并发与重试预算、调用事件脱敏及未知写入核对，新增工具误选与批量调用的验收场景。远程项目状态本次未核对。
@@ -169,7 +169,7 @@ python -B experiments/wallet-trial/trial.py
 | --- | --- | --- | --- |
 | 01 | 同版递进接通预检、物业入住、签发、停车、评价及 Agent 信任（业务基线） | 已规划，功能待实现；不因文档提交标为完成 | [Phase 01](docs/plans/phase01-progressive-rental-flow.md) |
 | 02 | 基于 OpenCode 轻改装的专用 Agent（C1–C5）、首批接口契约、11/27–12/9 排期与退出规则（执行基线） | 已规划，待启动验证与实现；不因文档提交标为完成 | [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) |
-| 03（细化稿） | 源码接入、工具选择与调度、业务工作流、Tool/API、只读 A2A、预约与入场扩展 | 修订版 6，待实现与验收，新增赛期范围待确认 | [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md) |
+| 03（细化稿） | 源码接入、工具选择与调度、业务工作流、Tool/API、只读 A2A、预约与入场扩展 | 修订版 6，待实现与验收，新增赛期范围待确认 | [Phase 03](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md) |
 
 ## 九、文档导航
 
@@ -179,8 +179,8 @@ python -B experiments/wallet-trial/trial.py
 | [方案索引](docs/plans/INDEX.md) | 活跃与归档方案 |
 | [Phase 01](docs/plans/phase01-progressive-rental-flow.md) | 完整产品的业务模块、状态机与依赖基线 |
 | [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) | 2026-11-27 专用 Agent 改造与实施方案（最新执行基线） |
-| [Phase 03](docs/plans/phase03-zrent-agent-framework-draft.md) | OpenCode 源码接入与预约、入场框架细化；待实现 |
-| [Phase 03 Tool/API](docs/plans/phase03-tool-api-contracts.md) | 工具参数、REST、状态、事务对象与错误码目标契约 |
+| [Phase 03](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md) | OpenCode 源码接入与预约、入场框架细化；待实现 |
+| [Phase 03 Tool/API](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-tool-api-contracts.md) | 工具参数、REST、状态、事务对象与错误码目标契约 |
 | [共享数据说明](demo/README.md) | 房源字段与第一步用例 |
 | [历史方案目录](docs/archive/) | 完成后原名归档；当前暂无已完成方案 |
 
