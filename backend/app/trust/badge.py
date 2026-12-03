@@ -13,6 +13,7 @@ class AgentProfile:
     registry_id: str
     agent_card_hash: str
     badge_status: BadgeStatus
+    service_auth_ref: str | None = None
 
 
 class BadgeCheckError(Exception):

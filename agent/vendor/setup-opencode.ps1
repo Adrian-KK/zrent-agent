@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0 -or $actual -ne $Commit) {
   throw "The existing OpenCode checkout does not match $Commit."
 }
 
-foreach ($name in @("internal.patch", "confirmation-stop.patch", "runtime-provider.patch")) {
+foreach ($name in @("internal.patch", "confirmation-stop.patch", "runtime-provider.patch", "facility-runtime.patch")) {
   $patch = Join-Path $Overlay $name
   git -C $Target apply --check $patch 2>$null
   if ($LASTEXITCODE -eq 0) {

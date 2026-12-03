@@ -1,4 +1,4 @@
-import { afterEach, describe, expect } from "bun:test"
+import { afterEach, describe, expect, spyOn } from "bun:test"
 import { createServer } from "node:http"
 import { Effect, Exit, Layer } from "effect"
 import { Agent } from "@opencode/core/agent"
@@ -47,7 +47,65 @@ describe("OpenCode 2.4.1 ZRENT_MODE=1 Integration (C1-C4)", () => {
   afterEach(() => {
     delete process.env.ZRENT_MODE
     delete process.env.ZRENT_BACKEND_URL
+    delete process.env.ZRENT_ENABLE_FACILITIES
   })
+
+  it.effect("registers the three D2 facility tools and filters the model projection when enabled", () =>
+    Effect.gen(function* () {
+      process.env.ZRENT_ENABLE_FACILITIES = "true"
+      const agentSvc = yield* Agent.Service
+      const toolSvc = yield* Tool.Service
+      const hooks = yield* PluginHooks.Service
+      const pluginHost = host({
+        agent: {
+          get: (id) => agentSvc.get(id),
+          list: () => agentSvc.list(),
+          transform: (fn) => agentSvc.transform(fn),
+          reload: () => Effect.void,
+        },
+        tool: {
+          list: () => Effect.succeed([]),
+          transform: (fn) => toolSvc.transform(fn),
+          reload: () => Effect.void,
+          hook: (name, cb) => hooks.register("tool", name, cb),
+        },
+      })
+      yield* ZRentPlugin.AgentPlugin.effect(pluginHost)
+      yield* ZRentPlugin.ToolsPlugin.effect(pluginHost)
+      yield* ZRentPlugin.GuardPlugin.effect(pluginHost)
+      const selected = yield* agentSvc.select()
+      const snap = yield* toolSvc.snapshot(PermissionPolicy.fromRules(selected.info!.permissions))
+      expect(snap.definitions.map((definition) => definition.name).sort()).toEqual([
+        "create_facility_booking_request", "create_income_check_draft", "find_facility_slots",
+        "get_request_status", "get_room", "list_facilities", "search_rooms",
+      ])
+      expect(selected.info?.steps).toBe(4)
+
+      const fakeFetch = spyOn(globalThis, "fetch").mockResolvedValue(
+        Response.json({
+          ok: true, contractVersion: "2026-12-03.facilities.v1",
+          date: "2026-12-04", items: [], unexpectedField: "omit-me",
+        }),
+      )
+      try {
+        const base = {
+          sessionID: Session.ID.make("ses_zrent_mock"),
+          agent: Agent.ID.make("zrent"),
+          messageID: SessionMessage.ID.make("msg_assistant"),
+          runMessageID: "msg_zrent_mock",
+        }
+        const result = yield* snap.execute({
+          ...base, call: { type: "tool-call", id: "call_d2", name: "list_facilities", input: {} },
+        })
+        expect(JSON.stringify(result)).not.toContain("omit-me")
+        expect(JSON.stringify(result)).toContain("2026-12-04")
+        expect(fakeFetch).toHaveBeenCalledTimes(1)
+        expect(String(fakeFetch.mock.calls[0]?.[0])).toContain("/api/internal/agent/facility-tools/list_facilities")
+      } finally {
+        fakeFetch.mockRestore()
+      }
+    }),
+  )
 
   it.effect("registers zrent as default primary agent, 3 S1 skills, 4 S1 tools, and hides coding tools", () =>
     Effect.gen(function* () {

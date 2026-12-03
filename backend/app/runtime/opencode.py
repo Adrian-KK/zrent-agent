@@ -24,10 +24,12 @@ class OpenCodeClient:
         password: str | None = None,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
+        enable_facilities: bool = False,
     ) -> None:
         self._base_url = base_url
         self._auth = ("opencode", password) if password else None
         self._transport = transport
+        self.enable_facilities = enable_facilities
 
     async def _request(self, method: str, path: str, *, timeout: float = 5, **kwargs) -> httpx.Response:
         try:
@@ -110,9 +112,11 @@ class OpenCodeClient:
             failed=not assistant or bool(assistant[0].get("error")),
         )
 
-    @staticmethod
-    def _request_id(part: dict) -> str | None:
-        if part.get("name") not in {"create_income_check_draft", "get_request_status"}:
+    def _request_id(self, part: dict) -> str | None:
+        tool = part.get("name")
+        if tool not in {"create_income_check_draft", "get_request_status"} and not (
+            self.enable_facilities and tool == "create_facility_booking_request"
+        ):
             return None
         state = part.get("state") or {}
         if not isinstance(state, dict) or state.get("status") != "completed":

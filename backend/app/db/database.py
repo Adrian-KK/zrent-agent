@@ -4,12 +4,15 @@ from pathlib import Path
 import sqlite3
 from typing import Iterator
 
+from app.db.facility_access import ACCESS_SCHEMA_SQL
+from app.db.facilities import (
+    FACILITY_SCHEMA_SQL, migrate_facility_resources, needs_facility_resource_migration,
+    seed_remaining_facilities, seed_soccer, utc_timestamp_check,
+)
+from app.payments.store import PAYMENT_SCHEMA_SQL
+
 
 SCHEMA_SQL = """
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 5000;
-
 CREATE TABLE IF NOT EXISTS conversations (
     conversation_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -57,6 +60,35 @@ CREATE TABLE IF NOT EXISTS requests (
 
 CREATE INDEX IF NOT EXISTS idx_requests_user_updated
     ON requests(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS review_drafts (
+    draft_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    community_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    tags_json TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    request_id TEXT NOT NULL UNIQUE,
+    FOREIGN KEY(request_id) REFERENCES requests(request_id)
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+    publication_seq INTEGER PRIMARY KEY,
+    request_id TEXT NOT NULL UNIQUE,
+    draft_id TEXT NOT NULL,
+    draft_version INTEGER NOT NULL,
+    community_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    tags_json TEXT NOT NULL,
+    verified_at TEXT NOT NULL,
+    valid_until TEXT NOT NULL,
+    UNIQUE(draft_id, draft_version),
+    FOREIGN KEY(request_id) REFERENCES requests(request_id),
+    FOREIGN KEY(draft_id) REFERENCES review_drafts(draft_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_reviews_community_published
+    ON reviews(community_id, publication_seq DESC);
 
 CREATE TABLE IF NOT EXISTS leases (
     lease_id TEXT PRIMARY KEY,
@@ -138,6 +170,7 @@ CREATE TABLE IF NOT EXISTS proof_requests (
     request_id TEXT NOT NULL UNIQUE,
     challenge TEXT NOT NULL UNIQUE,
     registry_index INTEGER NOT NULL,
+    registry_subindex INTEGER NOT NULL DEFAULT 0,
     credential_type TEXT NOT NULL,
     statement_json TEXT NOT NULL,
     network TEXT NOT NULL,
@@ -175,6 +208,31 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 """
 
+ADDED_COLUMNS = {
+    # Set just before an external mutation. A lease expiry with this marker permits only reconciliation.
+    "facility_calendar_sync_jobs": {"write_fingerprint": "TEXT"},
+    "consents": {"target_digest": "TEXT"},
+    "proof_requests": {
+        "registry_subindex": "INTEGER NOT NULL DEFAULT 0",
+        "binding_digest": "TEXT",
+        "attempt_operation_id": "TEXT",
+        "attempt_request_version": (
+            "INTEGER CHECK (attempt_request_version IS NULL OR "
+            "(typeof(attempt_request_version) = 'integer' AND attempt_request_version > 0))"
+        ),
+    },
+    "operations": {
+        "result_json": "TEXT CHECK (result_json IS NULL OR json_valid(result_json))",
+        "updated_at": f"TEXT CHECK (updated_at IS NULL OR ({utc_timestamp_check('updated_at')}))",
+    },
+    "occupancies": {
+        "revoked_at": f"TEXT CHECK (revoked_at IS NULL OR ({utc_timestamp_check('revoked_at')}))",
+    },
+    "credential_issuance_submissions": {
+        "registration_verified_at": "TEXT",
+    },
+}
+
 
 class Database:
     def __init__(self, db_path: str) -> None:
@@ -186,12 +244,41 @@ class Database:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, isolation_level=None, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            if conn.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
+                raise RuntimeError("SQLite foreign key enforcement is required")
+            conn.execute("PRAGMA busy_timeout = 5000")
+            if conn.execute("PRAGMA busy_timeout").fetchone()[0] != 5000:
+                raise RuntimeError("SQLite busy timeout must be 5000 ms")
+            return conn
+        except Exception:
+            conn.close()
+            raise
 
     def _init_schema(self) -> None:
         conn = self._connect()
         try:
-            conn.executescript(SCHEMA_SQL)
+            conn.execute("PRAGMA journal_mode = WAL")
+            rebuild_resources = needs_facility_resource_migration(conn)
+            if rebuild_resources:
+                conn.execute("PRAGMA foreign_keys = OFF")
+            conn.executescript(
+                "BEGIN IMMEDIATE;\n" + SCHEMA_SQL + PAYMENT_SCHEMA_SQL + FACILITY_SCHEMA_SQL + ACCESS_SCHEMA_SQL
+            )
+            if rebuild_resources:
+                migrate_facility_resources(conn)
+            for table, additions in ADDED_COLUMNS.items():
+                existing = {column["name"] for column in conn.execute(f"PRAGMA table_info({table})")}
+                for column, definition in additions.items():
+                    if column not in existing:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_operations_status_updated ON operations(status, updated_at)")
+            seed_soccer(conn)
+            seed_remaining_facilities(conn)
+            if rebuild_resources and conn.execute("PRAGMA foreign_key_check").fetchone():
+                raise RuntimeError("Facility migration failed foreign key validation.")
+            conn.execute("COMMIT")
         finally:
             conn.close()
 
@@ -211,7 +298,8 @@ class Database:
             yield conn
             conn.execute("COMMIT")
         except Exception:
-            conn.execute("ROLLBACK")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
             raise
         finally:
             conn.close()

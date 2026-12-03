@@ -4,11 +4,16 @@ import json
 from secrets import compare_digest
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from app.api.deps import get_service, resolve_caller, resolve_property_caller
+from app.api.deps import (
+    get_service, require_facility_catalog, resolve_booking_reader, resolve_caller, resolve_property_caller,
+)
 from app.business.contracts import (
+    FACILITY_ACTIONS,
+    FacilityId,
+    FacilityReference,
     ClaimResidenceIssuanceBody,
     ConfirmOccupancyBody,
     ConsentBody,
@@ -17,18 +22,33 @@ from app.business.contracts import (
     CreateRunBody,
     NextAction,
     OccupancyConfirmation,
+    OccupancyRevocation,
     PresentationSubmitBody,
+    PublicReviewList,
     RequestAction,
+    ResidenceAssociation,
+    ResidenceAssociationBody,
     ResidenceIssuanceClaim,
     ResidenceIssuanceTracking,
     ResidencyStatus,
+    ReviewDraftCreateBody,
+    ReviewDraftResult,
+    ReviewDraftUpdateBody,
     TrackResidenceIssuanceBody,
     RoomLayout,
     ZoneId,
 )
+from app.business.facility_contracts import (
+    BookingDetailResponse, FacilityBlackoutChange, FacilityBlackoutCreate, FacilityBlackoutLift,
+    FacilityCatalogQuery, FacilityCatalogResponse, FacilityResourceRuleChange, FacilityResourceRuleUpdate,
+    FacilitySlotQuery, FacilitySlotQueryResponse,
+)
 from app.business.service import CallerContext, DomainError, PropertyCaller, ZRentService
 from app.issuer.track_residence import ResidenceIssuanceTracker
+from app.payments.contracts import CreatePaymentBody, Payment, PaymentList, ReportTransactionBody, ResourceId
+from app.payments.service import PaymentService
 from app.runtime.conversation import ConversationRuntime
+from app.runtime.facility_tools import FacilityToolCall, FacilityToolName
 
 
 router = APIRouter(prefix="/api")
@@ -36,6 +56,10 @@ router = APIRouter(prefix="/api")
 
 def get_conversation_runtime(request: Request) -> ConversationRuntime | None:
     return request.app.state.conversation_runtime
+
+
+def get_payment_service(request: Request) -> PaymentService:
+    return request.app.state.payments
 
 
 async def _run_events(run: dict, task: asyncio.Task[dict] | None):
@@ -86,6 +110,34 @@ def confirm_occupancy(
         occupancy_id=occupancy_id,
         expected_version=body.expectedVersion,
         operation_id=idempotency_key.strip(),
+    )
+
+
+@router.post("/property/occupancies/{occupancy_id}/revoke")
+def revoke_occupancy(
+    occupancy_id: str,
+    body: ConfirmOccupancyBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    caller: PropertyCaller = Depends(resolve_property_caller),
+    svc: ZRentService = Depends(get_service),
+) -> OccupancyRevocation:
+    key = idempotency_key.strip() if idempotency_key else ""
+    if not key or len(key) > 128:
+        raise DomainError(422, "invalid_input", "Invalid Idempotency-Key.")
+    return svc.revoke_occupancy(
+        caller=caller, occupancy_id=occupancy_id, expected_version=body.expectedVersion, operation_id=key,
+    )
+
+
+@router.post("/property/occupancies/{occupancy_id}/verify-residence-holder")
+def verify_residence_holder(
+    occupancy_id: str,
+    body: ResidenceAssociationBody,
+    caller: PropertyCaller = Depends(resolve_property_caller),
+    svc: ZRentService = Depends(get_service),
+) -> ResidenceAssociation:
+    return svc.verify_residence_holder(
+        caller=caller, occupancy_id=occupancy_id, expected_version=body.expectedVersion, booking_id=body.bookingId,
     )
 
 
@@ -165,6 +217,84 @@ def get_room(
     }
 
 
+async def validate_facility_catalog_request(
+    request: Request,
+    _: CallerContext = Depends(require_facility_catalog),
+) -> None:
+    if len(request.query_params.multi_items()) != len(request.query_params):
+        raise DomainError(422, "invalid_input", "设施目录的 type 和 date 参数各只能提供一次。")
+    async for chunk in request.stream():
+        if chunk:
+            raise DomainError(422, "invalid_input", "设施目录请求不接受请求体。")
+
+
+@router.get("/facilities", dependencies=[Depends(validate_facility_catalog_request)])
+def list_facilities(
+    query: Annotated[FacilityCatalogQuery, Query()],
+    svc: ZRentService = Depends(get_service),
+) -> FacilityCatalogResponse:
+    return svc.list_facilities(query)
+
+
+@router.post("/facility-slot-queries")
+async def query_facility_slots(
+    body: FacilitySlotQuery,
+    request: Request,
+    response: Response,
+    caller: CallerContext = Depends(require_facility_catalog),
+    svc: ZRentService = Depends(get_service),
+) -> FacilitySlotQueryResponse:
+    if request.query_params:
+        raise DomainError(422, "invalid_input", "Facility slot queries only accept a JSON body.")
+    response.headers["Cache-Control"] = "no-store"
+    return await svc.query_facility_slots(caller, body)
+
+
+def validate_facility_property_request(request: Request) -> None:
+    if request.query_params:
+        raise DomainError(422, "invalid_input", "Facility rule operations only accept a JSON body.")
+
+
+FacilityOperationKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+
+
+@router.post("/property/facilities/{facility_id}/blackouts", dependencies=[Depends(validate_facility_property_request)])
+def create_facility_blackout(
+    facility_id: FacilityId,
+    body: FacilityBlackoutCreate,
+    operation_id: FacilityOperationKey,
+    caller: PropertyCaller = Depends(resolve_property_caller),
+    svc: ZRentService = Depends(get_service),
+) -> FacilityBlackoutChange:
+    return svc.change_facility_rule(caller, facility_id.value, operation_id, body)
+
+
+@router.post(
+    "/property/facilities/{facility_id}/blackouts/{blackout_id}/lift",
+    dependencies=[Depends(validate_facility_property_request)],
+)
+def lift_facility_blackout(
+    facility_id: FacilityId,
+    blackout_id: FacilityReference,
+    body: FacilityBlackoutLift,
+    operation_id: FacilityOperationKey,
+    caller: PropertyCaller = Depends(resolve_property_caller),
+    svc: ZRentService = Depends(get_service),
+) -> FacilityBlackoutChange:
+    return svc.change_facility_rule(caller, facility_id.value, operation_id, body, blackout_id=blackout_id)
+
+
+@router.post("/property/facilities/{facility_id}/rules", dependencies=[Depends(validate_facility_property_request)])
+def update_facility_resource_rule(
+    facility_id: FacilityId,
+    body: FacilityResourceRuleUpdate,
+    operation_id: FacilityOperationKey,
+    caller: PropertyCaller = Depends(resolve_property_caller),
+    svc: ZRentService = Depends(get_service),
+) -> FacilityResourceRuleChange:
+    return svc.change_facility_rule(caller, facility_id.value, operation_id, body)
+
+
 @router.post("/conversations", status_code=201)
 async def create_conversation(
     body: CreateConversationBody,
@@ -221,7 +351,10 @@ def get_run(
     run_id: str,
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
+    runtime: ConversationRuntime | None = Depends(get_conversation_runtime),
 ) -> dict:
+    if runtime is not None:
+        return runtime.read_run(caller, conversation_id, run_id)
     return svc.get_run(caller=caller, conversation_id=conversation_id, run_id=run_id)
 
 
@@ -262,11 +395,108 @@ def create_request(
         operation_id=idempotency_key.strip(),
     )
     response.status_code = status_code
+    if envelope.action in FACILITY_ACTIONS:
+        response.headers["Cache-Control"] = "no-store"
     return envelope.model_dump()
+
+
+@router.post("/payments", status_code=201, responses={200: {"model": Payment}})
+def create_payment(
+    body: CreatePaymentBody,
+    response: Response,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
+    caller: CallerContext = Depends(resolve_caller),
+    payments: PaymentService = Depends(get_payment_service),
+) -> Payment:
+    if not idempotency_key.strip():
+        raise DomainError(422, "invalid_input", "创建付款意向需要 Idempotency-Key。")
+    response.status_code, payment = payments.create(caller, body, idempotency_key.strip())
+    return payment
+
+
+@router.get("/payments")
+def list_payments(
+    lease_id: Annotated[ResourceId, Query(alias="leaseId")],
+    caller: CallerContext = Depends(resolve_caller),
+    payments: PaymentService = Depends(get_payment_service),
+) -> PaymentList:
+    return payments.list_for_lease(caller, lease_id)
+
+
+@router.get("/payments/{payment_id}")
+def get_payment(
+    payment_id: str,
+    caller: CallerContext = Depends(resolve_caller),
+    payments: PaymentService = Depends(get_payment_service),
+) -> Payment:
+    return payments.get(caller, payment_id)
+
+
+@router.post("/payments/{payment_id}/transaction", status_code=202)
+def report_payment_transaction(
+    payment_id: str,
+    body: ReportTransactionBody,
+    response: Response,
+    caller: CallerContext = Depends(resolve_caller),
+    payments: PaymentService = Depends(get_payment_service),
+) -> Payment:
+    payment = payments.report(caller, payment_id, body)
+    if payment.status != "pending":
+        response.status_code = 200
+    return payment
+
+
+@router.post("/payments/{payment_id}/cancel")
+def cancel_payment(
+    payment_id: str,
+    caller: CallerContext = Depends(resolve_caller),
+    payments: PaymentService = Depends(get_payment_service),
+) -> Payment:
+    return payments.cancel(caller, payment_id)
+
+
+@router.post("/review-drafts", status_code=201)
+def create_review_draft(
+    body: ReviewDraftCreateBody,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+) -> ReviewDraftResult:
+    status_code, draft = svc.create_review_draft(
+        caller=caller, body=body, operation_id=idempotency_key.strip() if idempotency_key else None,
+    )
+    response.status_code = status_code
+    return draft
+
+
+@router.patch("/review-drafts/{draft_id}")
+def update_review_draft(
+    draft_id: str,
+    body: ReviewDraftUpdateBody,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+) -> ReviewDraftResult:
+    return svc.update_review_draft(
+        caller=caller, draft_id=draft_id, body=body,
+        operation_id=idempotency_key.strip() if idempotency_key else None,
+    )
+
+
+@router.get("/communities/{community_id}/reviews")
+def list_public_reviews(
+    community_id: str,
+    cursor: int | None = Query(default=None, ge=1, le=2**63 - 1),
+    limit: int = Query(default=5, ge=1, le=50),
+    svc: ZRentService = Depends(get_service),
+) -> PublicReviewList:
+    return svc.list_public_reviews(community_id=community_id, cursor=cursor, limit=limit)
 
 
 @router.get("/requests")
 def list_my_requests(
+    response: Response,
     type: Annotated[list[RequestAction] | None, Query()] = None,
     from_ts: str | None = Query(default=None, alias="from"),
     to_ts: str | None = Query(default=None, alias="to"),
@@ -275,7 +505,7 @@ def list_my_requests(
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
 ) -> dict:
-    return svc.list_my_requests(
+    result = svc.list_my_requests(
         caller=caller,
         types=type,
         from_ts=from_ts,
@@ -283,16 +513,33 @@ def list_my_requests(
         cursor=cursor,
         limit=limit,
     )
+    if any(item["action"] in FACILITY_ACTIONS for item in result["items"]):
+        response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.get("/requests/{request_id}")
 def get_request_status(
     request_id: str,
+    response: Response,
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
 ) -> dict:
     envelope = svc.get_request(caller=caller, request_id=request_id)
+    if envelope.action in FACILITY_ACTIONS:
+        response.headers["Cache-Control"] = "no-store"
     return envelope.model_dump()
+
+
+@router.get("/bookings/{booking_id}", response_model_exclude_none=True)
+def get_booking_detail(
+    booking_id: Annotated[str, Path(min_length=1, max_length=128, pattern=r"\S")],
+    response: Response,
+    caller: CallerContext | PropertyCaller = Depends(resolve_booking_reader),
+    svc: ZRentService = Depends(get_service),
+) -> BookingDetailResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return svc.get_facility_booking(caller=caller, booking_id=booking_id)
 
 
 @router.post("/requests/{request_id}/consent")
@@ -313,16 +560,25 @@ def record_consent(
         confirmed_content_version=body.confirmedContentVersion,
         operation_id=idempotency_key.strip(),
     )
+    if status_code == 409:
+        raise DomainError(
+            409, "stale_version", "Refresh the original booking before confirming.",
+            next_action=NextAction.refresh_request, headers={"Cache-Control": "no-store"},
+        )
     response.status_code = status_code
+    if envelope.action in FACILITY_ACTIONS:
+        response.headers["Cache-Control"] = "no-store"
     return envelope.model_dump()
 
 
 @router.get("/requests/{request_id}/proof-request")
 def get_proof_request(
     request_id: str,
+    response: Response,
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
 ) -> dict:
+    response.headers["Cache-Control"] = "no-store"
     return svc.get_proof_request(caller=caller, request_id=request_id)
 
 
@@ -330,27 +586,50 @@ def get_proof_request(
 def submit_presentation(
     request_id: str,
     body: PresentationSubmitBody,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
 ) -> dict:
-    envelope = svc.submit_presentation(
+    status_code, envelope = svc.submit_presentation(
         caller=caller,
         request_id=request_id,
         outcome=body.outcome,
         presentation=body.presentation,
+        operation_id=idempotency_key,
     )
+    response.status_code = status_code
+    if envelope.action in FACILITY_ACTIONS:
+        response.headers["Cache-Control"] = "no-store"
     return envelope.model_dump()
 
 
 @router.get("/internal/agent/operations/{operation_id}")
 def lookup_operation(
     operation_id: str,
+    response: Response,
     action: RequestAction = Query(...),
     caller: CallerContext = Depends(resolve_caller),
     svc: ZRentService = Depends(get_service),
 ) -> dict:
+    if action in FACILITY_ACTIONS:
+        response.headers["Cache-Control"] = "no-store"
     return svc.lookup_operation(
         caller=caller,
         operation_id=operation_id,
         action=action,
     )
+
+
+@router.post("/internal/agent/facility-tools/{tool}", include_in_schema=False)
+async def invoke_facility_tool(
+    tool: FacilityToolName,
+    body: FacilityToolCall,
+    request: Request,
+    response: Response,
+    caller: CallerContext = Depends(resolve_caller),
+) -> dict:
+    if request.query_params:
+        raise DomainError(422, "invalid_input", "Facility tools only accept a JSON body.")
+    response.headers["Cache-Control"] = "no-store"
+    return await request.app.state.facility_tools.execute(caller, tool, body)

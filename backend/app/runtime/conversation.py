@@ -2,7 +2,7 @@
 import asyncio
 from dataclasses import dataclass
 
-from app.business.contracts import NextAction, WaitReason
+from app.business.contracts import NextAction, RequestAction, WaitReason
 from app.business.service import CallerContext, DomainError, ZRentService
 from app.runtime.opencode import OpenCodeClient, OpenCodeError, Reply
 
@@ -64,6 +64,9 @@ class ConversationRuntime:
             session_id = self._service.conversation_runtime_session(caller, conversation_id)
             if session_id == self.session_id(conversation_id):
                 await self._runtime.interrupt(session_id)
+            recovered = self._recover_facility_draft(caller, run_id)
+            if recovered is not None:
+                return recovered
             return self._service.complete_run(run_id=run_id, status="cancelled")
         except OpenCodeError:
             return self._service.complete_run(run_id=run_id, status="failed", error_code="runtime_unavailable")
@@ -76,6 +79,8 @@ class ConversationRuntime:
         session_id = self.session_id(conversation_id)
         message_id = "msg_zrent_" + run_id.removeprefix("run_")
         timeout = self._service.settings.zrent_run_timeout_seconds
+        if self._service.settings.zrent_enable_facilities:
+            timeout = min(timeout, 30)
         submitted = False
         interrupt_attempted = False
         reply_task = None
@@ -83,6 +88,9 @@ class ConversationRuntime:
         try:
             if stop.is_set():
                 return self._service.complete_run(run_id=run_id, status="cancelled")
+            recovered = self._recover_facility_draft(caller, run_id)
+            if recovered is not None:
+                return recovered
             async with asyncio.timeout(timeout):
                 bound = self._service.conversation_runtime_session(caller, conversation_id)
                 if bound != session_id:
@@ -99,13 +107,22 @@ class ConversationRuntime:
             if submitted:
                 interrupt_attempted = True
                 await self._runtime.interrupt(session_id)
+            recovered = self._recover_facility_draft(caller, run_id)
+            if recovered is not None:
+                return recovered
             return self._service.complete_run(run_id=run_id, status="cancelled")
         except (TimeoutError, OpenCodeError, DomainError) as exc:
             if submitted and not interrupt_attempted:
                 try:
-                    await self._runtime.interrupt(session_id)
-                except OpenCodeError:
+                    if self._service.settings.zrent_enable_facilities:
+                        await asyncio.wait_for(self._runtime.interrupt(session_id), timeout=0.25)
+                    else:
+                        await self._runtime.interrupt(session_id)
+                except (OpenCodeError, TimeoutError):
                     pass  # Preserve the original execution failure.
+            recovered = self._recover_facility_draft(caller, run_id)
+            if recovered is not None:
+                return recovered
             code = "runtime_timeout" if isinstance(exc, TimeoutError) else "runtime_unavailable"
             return self._service.complete_run(run_id=run_id, status="failed", error_code=code)
         finally:
@@ -115,7 +132,41 @@ class ConversationRuntime:
             await asyncio.gather(*pending, return_exceptions=True)
             self._running.pop(run_id, None)
 
+    def _recover_facility_draft(self, caller: CallerContext, run_id: str, *, settled: bool = False) -> dict | None:
+        if not self._service.settings.zrent_enable_facilities:
+            return None
+        try:
+            started, request_id = self._service.run_facility_draft(caller, run_id)
+        except DomainError:
+            started, request_id = True, None  # An authorized lookup may be temporarily unavailable.
+        if not started:
+            return None
+        if request_id is not None:
+            request = self._service.get_request(caller=caller, request_id=request_id)
+            card = request.model_dump(exclude={"ok", "data", "contractVersion"}, mode="json")
+            return self._service.complete_run(
+                run_id=run_id, status="waiting" if request.waitReason != WaitReason.none else "completed",
+                wait_reason=request.waitReason, reconcile_facility=settled,
+                result={"text": "请打开确认卡核对设施和预约时段。", "cards": [card]},
+            )
+        if not settled:
+            return self._service.complete_run(
+                run_id=run_id, status="waiting", wait_reason=WaitReason.waiting_service,
+                result={"text": "", "cards": [], "nextAction": NextAction.check_operation.value},
+                error_code="operation_outcome_unknown",
+            )
+        return None
+
+    def read_run(self, caller: CallerContext, conversation_id: str, run_id: str) -> dict:
+        run = self._service.get_run(caller=caller, conversation_id=conversation_id, run_id=run_id)
+        if run["status"] == "waiting" and run.get("errorCode") == "operation_outcome_unknown":
+            return self._recover_facility_draft(caller, run_id, settled=True) or run
+        return run
+
     def _finish(self, caller: CallerContext, run_id: str, reply: Reply) -> dict:
+        recovered = self._recover_facility_draft(caller, run_id)
+        if recovered is not None:
+            return recovered
         cards = []
         wait_reason = WaitReason.none
         for request_id in reply.request_ids:
@@ -133,7 +184,11 @@ class ConversationRuntime:
         if wait_reason == WaitReason.waiting_user and any(
             card["nextAction"] == NextAction.open_confirm_card.value for card in cards
         ):
-            text = "请在确认卡核对房源和用途，确认后在钱包中完成出证。"
+            text = (
+                "请打开确认卡核对设施和预约时段。"
+                if any(card["action"] == RequestAction.facility_booking.value for card in cards)
+                else "请在确认卡核对房源和用途，确认后在钱包中完成出证。"
+            )
         if reply.failed and not cards:
             return self._service.complete_run(run_id=run_id, status="failed", error_code="runtime_reply_failed")
         return self._service.complete_run(

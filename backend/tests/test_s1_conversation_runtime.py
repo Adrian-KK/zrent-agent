@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import Settings
 from app.main import create_app
 from app.runtime.opencode import OpenCodeClient
+from app.trust.badge import AgentBadgeGate
 
 
 async def _submit(client: httpx.AsyncClient, path: str, message_id: str, text: str, *, stream=False):
@@ -76,6 +77,7 @@ def test_b02_own_card_can_be_recovered_and_followed_up(tmp_path: Path) -> None:
 
         app = create_app(
             settings=settings,
+            badge_gate=AgentBadgeGate(),
             opencode=OpenCodeClient("http://native", transport=httpx.MockTransport(native)),
         )
         renter = {"X-ZRent-User-Id": "alice"}

@@ -15,6 +15,10 @@ const THIS_DIR = path.dirname(fileURLToPath(import.meta.url))
 const ZRENT_SKILLS_DIR = path.resolve(THIS_DIR, "../../../../../../src/skills")
 
 export const isZRentMode = () => process.env.ZRENT_MODE === "1"
+const facilitiesEnabled = () => process.env.ZRENT_ENABLE_FACILITIES === "true"
+const FACILITY_TOOLS = ["list_facilities", "find_facility_slots", "create_facility_booking_request"] as const
+type FacilityTool = (typeof FACILITY_TOOLS)[number]
+const isFacilityTool = (name: string): name is FacilityTool => FACILITY_TOOLS.some((tool) => tool === name)
 
 export const ZRENT_S1_ALLOWED_TOOLS = new Set([
   "search_rooms",
@@ -150,6 +154,10 @@ export const AgentPlugin = define({
         item.description = "ZRent privacy-preserving rental verification assistant (S1)."
         item.mode = "primary"
         item.system = ZRENT_SYSTEM_PROMPT
+        if (facilitiesEnabled()) {
+          item.steps = 4
+          item.system += "\n只有用户明确选择候选并要求准备预约时，才调用 create_facility_booking_request。收到确认卡或 check_operation 后结束本轮。"
+        }
         item.permissions.push(
           { action: "*", resource: "*", effect: "deny" },
           { action: "search_rooms", resource: "*", effect: "allow" },
@@ -157,6 +165,9 @@ export const AgentPlugin = define({
           { action: "create_income_check_draft", resource: "*", effect: "allow" },
           { action: "get_request_status", resource: "*", effect: "allow" },
           { action: "skill", resource: "*", effect: "allow" },
+          ...(facilitiesEnabled()
+            ? FACILITY_TOOLS.map((action) => ({ action, resource: "*", effect: "allow" as const }))
+            : []),
         )
       })
       editor.default(zrentID)
@@ -234,6 +245,181 @@ const RoomIdInput = Schema.Struct({
 const RequestIdInput = Schema.Struct({
   requestId: Schema.String,
 })
+
+const ListFacilitiesInput = Schema.Struct({
+  type: Schema.optionalKey(Schema.Literals(["exclusive", "capacity", "composite"])),
+  date: Schema.optionalKey(Schema.String),
+})
+const FindFacilitySlotsInput = Schema.Struct({
+  facilityIds: Schema.Array(Schema.Literals(["soccer", "basketball", "gym", "pool", "tennis", "board_game_room"])),
+  timeMin: Schema.String,
+  timeMax: Schema.String,
+  durationMinutes: Schema.Literals([60, 120]),
+  preferences: Schema.optionalKey(Schema.Struct({
+    courtMode: Schema.optionalKey(Schema.Literals(["half", "full"])),
+  })),
+})
+const BookingInput = Schema.Struct({ slotOfferId: Schema.NonEmptyString })
+
+const SlotFields = {
+  facilityId: Schema.Literals(["soccer", "basketball", "gym", "pool", "tennis", "board_game_room"]),
+  resourceId: Schema.NonEmptyString,
+  resourceIds: Schema.Array(Schema.NonEmptyString),
+  startAt: Schema.String,
+  endAt: Schema.String,
+  timezone: Schema.Literal("America/New_York"),
+  quantity: Schema.Literal(1),
+  ruleVersion: Schema.Int,
+}
+const FacilityKind = Schema.Literals(["exclusive", "capacity", "composite"])
+const ResourceStatus = Schema.Literals(["ok", "unknown"])
+const facilityContract = Schema.Literal("2026-12-03.facilities.v1")
+const decodeFacilities = Schema.decodeUnknownOption(Schema.Struct({
+  ok: Schema.Literal(true),
+  contractVersion: facilityContract,
+  date: Schema.String,
+  items: Schema.Array(Schema.Struct({
+    facilityId: SlotFields.facilityId,
+    label: Schema.String,
+    timezone: SlotFields.timezone,
+    ruleVersion: Schema.Int,
+    enabled: Schema.Boolean,
+    openingWindows: Schema.Array(Schema.Struct({ startLocal: Schema.String, endLocal: Schema.String })),
+    durationMinutes: Schema.Array(Schema.Literals([60, 120])),
+    resources: Schema.Array(Schema.Struct({
+      resourceId: Schema.String, kind: FacilityKind, capacity: Schema.Int,
+      memberResourceIds: Schema.Array(Schema.String), enabled: Schema.Boolean,
+    })),
+    blackouts: Schema.Array(Schema.Struct({
+      resourceId: Schema.NullOr(Schema.String), startAt: Schema.String, endAt: Schema.String,
+    })),
+  })),
+}))
+const decodeSlotOffers = Schema.decodeUnknownOption(Schema.Struct({
+  ok: Schema.Literal(true),
+  contractVersion: facilityContract,
+  queryId: Schema.NonEmptyString,
+  queryStatus: Schema.Literals(["complete", "partial"]),
+  warningCode: Schema.NullOr(Schema.Literal("availability_unknown")),
+  resourceStatuses: Schema.Array(Schema.Struct({ resourceId: Schema.String, status: ResourceStatus })),
+  truncated: Schema.Boolean,
+  items: Schema.Array(Schema.Struct({
+    ...SlotFields, slotOfferId: Schema.NonEmptyString, remaining: Schema.Int,
+    checkedAt: Schema.String, expiresAt: Schema.String,
+  })),
+}))
+const decodeFacilityDraft = Schema.decodeUnknownOption(Schema.Struct({
+  ok: Schema.Literal(true),
+  contractVersion: facilityContract,
+  requestId: Schema.NonEmptyString,
+  version: Schema.Int,
+  action: Schema.Literal("facility_booking"),
+  proofStatus: Schema.Literals(["not_started", "expired"]),
+  businessStatus: Schema.Literals(["awaiting_confirmation", "expired"]),
+  calendarSyncStatus: Schema.Literal("not_applicable"),
+  waitReason: Schema.Literals(["waiting_user", "none"]),
+  nextAction: Schema.Literals(["open_confirm_card", "start_new_request"]),
+  cardRef: Schema.Struct({ kind: Schema.Literal("request"), id: Schema.NonEmptyString }),
+  verificationUrl: Schema.String,
+  data: Schema.Struct({ ruleVersion: Schema.Int, expiresAt: Schema.String, slot: Schema.Struct(SlotFields) }),
+}))
+const facilityErrorCodes = Schema.Literals([
+  "invalid_input", "unsupported_action", "availability_unknown", "not_found_or_not_owned",
+  "slot_offer_expired", "idempotency_conflict", "slot_conflict", "rate_limited",
+  "unauthenticated", "permission_denied", "agent_untrusted",
+  "registry_unavailable", "tool_timeout", "tool_budget_exceeded", "tool_batch_conflict",
+  "tool_retry_exhausted", "operation_outcome_unknown",
+])
+const decodeFacilityError = Schema.decodeUnknownOption(Schema.Struct({
+  ok: Schema.Literal(false),
+  error: Schema.Struct({
+    code: facilityErrorCodes, retryable: Schema.Boolean,
+    nextAction: Schema.Literals([
+      "none", "wait_service", "choose_another_slot", "refresh_request", "check_operation",
+    ]),
+  }),
+}))
+
+function facilityFailure(draft: boolean) {
+  return {
+    ok: false,
+    error: {
+      code: draft ? "operation_outcome_unknown" : "availability_unknown",
+      retryable: !draft,
+      nextAction: draft ? "check_operation" : "wait_service",
+    },
+  }
+}
+
+function projectFacilityTool(tool: FacilityTool, payload: unknown) {
+  const error = decodeFacilityError(payload)
+  if (Option.isSome(error)) return error.value
+  if (tool === "list_facilities") {
+    const result = decodeFacilities(payload)
+    if (Option.isSome(result)) return result.value
+  } else if (tool === "find_facility_slots") {
+    const result = decodeSlotOffers(payload)
+    if (Option.isSome(result)) return { ...result.value, items: result.value.items.slice(0, 5) }
+  } else {
+    const result = decodeFacilityDraft(payload)
+    if (Option.isSome(result) && /^req_[a-f0-9]{16}$/.test(result.value.requestId) &&
+        result.value.requestId === result.value.cardRef.id &&
+        result.value.verificationUrl === `/verify/${result.value.requestId}`) return result.value
+  }
+  return facilityFailure(tool === "create_facility_booking_request")
+}
+
+function facilityToolResult(tool: FacilityTool, payload: unknown) {
+  const clean = projectFacilityTool(tool, payload)
+  const pause = tool === "create_facility_booking_request" && (
+    (clean.ok && "waitReason" in clean && clean.waitReason === "waiting_user") ||
+    (!clean.ok && clean.error.code === "operation_outcome_unknown")
+  )
+  return {
+    content: JSON.stringify(clean),
+    metadata: pause ? { zrentPauseTurn: true } : {},
+  }
+}
+
+function invokeFacilityTool(
+  tool: FacilityTool,
+  input: unknown,
+  context: ToolSchema.Context,
+) {
+  return Effect.promise(async () => {
+    if (!context.runMessageID) return facilityToolResult(tool, {
+      ok: false, error: { code: "tool_budget_exceeded", retryable: false, nextAction: "none" },
+    })
+    try {
+      const resp = await callBackendJson({
+        method: "POST",
+        path: `/api/internal/agent/facility-tools/${tool}`,
+        sessionID: String(context.sessionID),
+        timeoutMs: tool === "find_facility_slots" ? 10_000 : 5000,
+        body: {
+          arguments: input,
+          stepId: String(context.messageID),
+          toolCallId: String(context.id),
+          runMessageId: context.runMessageID,
+        },
+      })
+      return facilityToolResult(tool, resp.body)
+    } catch {
+      return facilityToolResult(tool, facilityFailure(tool === "create_facility_booking_request"))
+    }
+  })
+}
+
+const facilityArgumentKeys: Record<FacilityTool, readonly string[]> = {
+  list_facilities: ["type", "date"],
+  find_facility_slots: ["facilityIds", "timeMin", "timeMax", "durationMinutes", "preferences"],
+  create_facility_booking_request: ["slotOfferId"],
+}
+
+function hasOnlyKeys(input: unknown, keys: readonly string[]): input is Record<string, unknown> {
+  return input !== null && typeof input === "object" && !Array.isArray(input) &&
+    Object.keys(input).every((key) => keys.includes(key))
+}
 
 const decodeIncomeConfirmation = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -359,6 +545,29 @@ export const ToolsPlugin = define({
             catch: (err) => new ToolSchema.Error({ message: `查询申请状态失败: ${String(err)}` }),
           }),
       })
+      if (facilitiesEnabled()) {
+        editor.add({
+          name: "list_facilities",
+          description: "查询指定纽约日期的设施目录、营业规则和停用区间。",
+          input: ListFacilitiesInput,
+          options: { codemode: false },
+          execute: (input, context) => invokeFacilityTool("list_facilities", input, context),
+        })
+        editor.add({
+          name: "find_facility_slots",
+          description: "按纽约时间及数字 UTC 偏移查询候选时段，最多显示五条。",
+          input: FindFacilitySlotsInput,
+          options: { codemode: false },
+          execute: (input, context) => invokeFacilityTool("find_facility_slots", input, context),
+        })
+        editor.add({
+          name: "create_facility_booking_request",
+          description: "用户明确选择候选并要求预约时，只用 slotOfferId 准备草稿和确认卡。返回确认卡或核对指示后结束本轮。",
+          input: BookingInput,
+          options: { codemode: false },
+          execute: (input, context) => invokeFacilityTool("create_facility_booking_request", input, context),
+        })
+      }
     })
   }),
 })
@@ -369,12 +578,18 @@ export const GuardPlugin = define({
   effect: Effect.fn("ZRent.GuardPlugin")(function* (ctx) {
     yield* ctx.tool.hook("execute.before", (event) =>
       Effect.gen(function* () {
-        if (!ZRENT_S1_ALLOWED_TOOLS.has(event.tool)) {
+        if (!ZRENT_S1_ALLOWED_TOOLS.has(event.tool) && !(facilitiesEnabled() && isFacilityTool(event.tool))) {
           return yield* Effect.fail(
             new ToolSchema.Error({
               message: `tool_not_available: 工具 "${event.tool}" 不在 ZRent 白名单内，已被执行边界拦截。`,
             }),
           )
+        }
+        if (isFacilityTool(event.tool) && (
+          !hasOnlyKeys(event.input, facilityArgumentKeys[event.tool]) ||
+          ("preferences" in event.input && !hasOnlyKeys(event.input.preferences, ["courtMode"]))
+        )) {
+          return yield* Effect.fail(new ToolSchema.Error({ message: "invalid_input" }))
         }
         const forbidden = findForbiddenKeys(event.input)
         if (forbidden.length > 0) {
@@ -390,6 +605,17 @@ export const GuardPlugin = define({
     yield* ctx.tool.hook("execute.after", (event) =>
       Effect.sync(() => {
         if (event.status !== "completed") return
+        if (isFacilityTool(event.tool)) {
+          let payload: unknown
+          const content = event.result.content
+          const text = typeof content === "string" ? content :
+            content?.length === 1 && content[0]?.type === "text" ? content[0].text : undefined
+          if (text !== undefined) {
+            try { payload = JSON.parse(text) } catch { /* use the safe fallback */ }
+          }
+          event.result = facilityToolResult(event.tool, payload)
+          return
+        }
         if (event.result.output !== undefined) {
           event.result = {
             ...event.result,

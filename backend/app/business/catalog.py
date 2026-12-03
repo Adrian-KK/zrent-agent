@@ -56,6 +56,20 @@ class RoomCatalog:
             self.rooms_list.append(normalized)
             self.rooms_by_id[normalized["roomId"]] = normalized
 
+        buildings_by_zone: dict[str, set[str]] = {zone: set() for zone in self.parking_zones}
+        zones_by_building: dict[str, set[str]] = {}
+        for room in self.rooms_list:
+            buildings_by_zone[room["zoneId"]].add(room["buildingId"])
+            zones_by_building.setdefault(room["buildingId"], set()).add(room["zoneId"])
+
+        self.buildings_by_zone = {
+            zone: tuple(sorted(buildings)) for zone, buildings in buildings_by_zone.items()
+        }
+        self.community_buildings = tuple(sorted(zones_by_building))
+        self.zones_by_building = {
+            building: frozenset(zones) for building, zones in zones_by_building.items()
+        }
+
     def get_room(self, room_id: str) -> dict[str, Any] | None:
         return self.rooms_by_id.get(room_id)
 

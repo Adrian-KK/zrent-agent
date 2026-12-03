@@ -21,47 +21,11 @@ from app.business.service import DomainError
 from app.config import Settings
 from app.db.database import Database
 from app.issuer.record_residence import record_confirmed_testnet_issuance
+from app.issuer.residence_registration import TESTNET_SUBMISSION_STATUS, finalized_registration
 
 
-TESTNET_SUBMISSION_STATUS = "https://wallet-proxy.testnet.concordium.com/v0/submissionStatus/"
 POLL_INTERVAL = 3
-REGISTER_EVENT_TAG = b"\xf9"
 logger = logging.getLogger(__name__)
-
-
-def _is_residence_registration(event: str, holder_key: bytes) -> bool:
-    data = bytes.fromhex(event)
-    if not data.startswith(REGISTER_EVENT_TAG + holder_key) or len(data) < 36:
-        return False
-
-    # The holder key precedes the schema URL (u16 length) and an optional 32-byte hash.
-    hash_flag_offset = 35 + int.from_bytes(data[33:35], "little")
-    if hash_flag_offset >= len(data) or data[hash_flag_offset] not in (0, 1):
-        return False
-    type_offset = hash_flag_offset + 1 + 32 * data[hash_flag_offset]
-    return data[type_offset : type_offset + 10] == b"\x09Residence"
-
-
-def _registration_expiry(result: dict[str, Any], submission: sqlite3.Row) -> datetime | None:
-    for update in result.get("trace", []):
-        if (
-            update.get("type") != "updated"
-            or update.get("receiveName") != "credential_registry.registerCredential"
-            or update.get("address") != {"index": submission["registry_index"], "subindex": submission["registry_subindex"]}
-        ):
-            continue
-        message = bytes.fromhex(update["message"])
-        # The registration argument starts with the holder key, revocable flag,
-        # validFrom (u64 milliseconds), and an optional validUntil (tag + u64).
-        if len(message) < 50 or message[41] != 1:
-            continue
-        holder_key = message[:32]
-        if hashlib.sha256(holder_key).hexdigest() != submission["holder_key_hash"]:
-            continue
-        if any(_is_residence_registration(event, holder_key) for event in update["events"]):
-            expiry_ms = int.from_bytes(message[42:50], "little")
-            return datetime.fromtimestamp(expiry_ms / 1000, timezone.utc)
-    return None
 
 
 class ResidenceIssuanceTracker:
@@ -100,7 +64,7 @@ class ResidenceIssuanceTracker:
                 JOIN leases l USING (lease_id)
                 LEFT JOIN credential_issuance_dispatches d USING (issue_id)
                 WHERE i.holder_ref = ? AND i.holder_ref = l.holder_ref AND l.property_id = ?
-                  AND i.status = 'pending_issuance' AND o.confirmed_at IS NOT NULL
+                  AND i.status = 'pending_issuance' AND o.confirmed_at IS NOT NULL AND o.revoked_at IS NULL
                   AND l.status = 'active' AND l.starts_at <= ? AND l.ends_at > ?
                   AND (d.issue_id IS NULL OR d.operation_id = ? OR d.expires_at <= ?)
                   AND (? IS NULL OR i.issue_id = ?)
@@ -145,7 +109,7 @@ class ResidenceIssuanceTracker:
                 FROM credential_issues i JOIN occupancies o USING (occupancy_id)
                 JOIN leases l USING (lease_id)
                 LEFT JOIN credential_issue_receipts r USING (issue_id)
-                WHERE i.issue_id = ? AND l.property_id = ? AND o.confirmed_at IS NOT NULL
+                WHERE i.issue_id = ? AND l.property_id = ? AND o.confirmed_at IS NOT NULL AND o.revoked_at IS NULL
                   AND i.holder_ref = l.holder_ref
                 """,
                 (issue_id, self.catalog.community["id"]),
@@ -206,8 +170,9 @@ class ResidenceIssuanceTracker:
         with self.db.write_transaction() as conn:
             rows = conn.execute(
                 """
-                SELECT * FROM credential_issuance_submissions
-                WHERE status = 'pending' AND (checked_at IS NULL OR checked_at <= ?)
+                SELECT s.* FROM credential_issuance_submissions s JOIN credential_issues i USING (issue_id)
+                WHERE s.status = 'pending' AND i.status = 'pending_issuance'
+                    AND (checked_at IS NULL OR checked_at <= ?)
                 ORDER BY checked_at, created_at, transaction_hash
                 LIMIT 8
                 """,
@@ -228,12 +193,15 @@ class ResidenceIssuanceTracker:
 
         if result["outcome"] == "success":
             try:
-                expiry = _registration_expiry(result, row)
-                if expiry is not None:
+                registration = finalized_registration(
+                    result, transaction_hash, row["registry_index"], row["registry_subindex"], row["holder_key_hash"],
+                )
+                if registration is not None:
                     record_confirmed_testnet_issuance(
                         self.db, self.catalog, issue_id=row["issue_id"], building_id=row["building_id"],
                         transaction_hash=transaction_hash, registry_index=row["registry_index"],
-                        registry_subindex=row["registry_subindex"], valid_until=expiry,
+                        registry_subindex=row["registry_subindex"], valid_until=registration[1],
+                        registration_verified=True,
                     )
                     return
             except (KeyError, TypeError, ValueError, OverflowError, OSError):
@@ -242,7 +210,9 @@ class ResidenceIssuanceTracker:
 
         with self.db.write_transaction() as conn:
             conn.execute(
-                "UPDATE credential_issuance_submissions SET status = 'rejected' WHERE transaction_hash = ? AND status = 'pending'",
+                """UPDATE credential_issuance_submissions SET status = 'rejected'
+                WHERE transaction_hash = ? AND status = 'pending'
+                  AND issue_id IN (SELECT issue_id FROM credential_issues WHERE status = 'pending_issuance')""",
                 (transaction_hash,),
             )
 

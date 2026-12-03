@@ -19,9 +19,9 @@ index faf50c6..c44254d 100644
 +                  if (
 +                    process.env.ZRENT_MODE === "1" &&
 +                    input.agent === "zrent" &&
-+                    event.name === "create_income_check_draft" &&
++                    (event.name === "create_income_check_draft" || event.name === "create_facility_booking_request") &&
 +                    outcome.metadata?.zrentPauseTurn === true &&
-+                    outcome.metadata.truncated !== true
++                    (event.name === "create_facility_booking_request" || outcome.metadata.truncated !== true)
 +                  )
 +                    return publish.pipe(
 +                      Effect.tap(() =>

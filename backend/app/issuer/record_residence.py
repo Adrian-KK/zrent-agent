@@ -23,6 +23,7 @@ def record_confirmed_testnet_issuance(
     registry_index: int,
     registry_subindex: int,
     valid_until: datetime,
+    registration_verified: bool = False,
 ) -> bool:
     """Attach a verified operator-supplied receipt. Return False for an identical retry."""
     if not re.fullmatch(r"[0-9a-fA-F]{64}", transaction_hash):
@@ -38,7 +39,7 @@ def record_confirmed_testnet_issuance(
     with db.write_transaction() as conn:
         issue = conn.execute(
             """
-            SELECT i.status, i.holder_ref, l.holder_ref AS lease_holder_ref, l.room_id,
+            SELECT i.status, i.holder_ref, l.holder_ref AS lease_holder_ref, l.room_id, o.revoked_at,
                    l.status AS lease_status, l.starts_at, l.ends_at
             FROM credential_issues i
             JOIN occupancies o USING (occupancy_id)
@@ -77,7 +78,7 @@ def record_confirmed_testnet_issuance(
             raise ValueError("A different or rejected submission is linked to this issuance.")
 
         now = datetime.now(timezone.utc)
-        if issue["status"] != "pending_issuance":
+        if issue["status"] != "pending_issuance" or issue["revoked_at"] is not None:
             raise ValueError("Only a pending credential issue can be updated.")
         if issue["lease_status"] != "active" or not (
             datetime.fromisoformat(issue["starts_at"]) <= now < datetime.fromisoformat(issue["ends_at"])
@@ -95,10 +96,11 @@ def record_confirmed_testnet_issuance(
             (*receipt, now.isoformat()),
         )
         conn.execute("UPDATE credential_issues SET status = 'issued' WHERE issue_id = ?", (issue_id,))
-        conn.execute(
-            "UPDATE credential_issuance_submissions SET status = 'issued' WHERE transaction_hash = ? AND issue_id = ?",
-            (transaction_hash, issue_id),
-        )
+        conn.execute("""
+            UPDATE credential_issuance_submissions
+            SET status = 'issued', registration_verified_at = ?
+            WHERE transaction_hash = ? AND issue_id = ?
+        """, (now.isoformat() if registration_verified else None, transaction_hash, issue_id))
         write_audit_event(
             conn,
             trace_id=f"issuance_{uuid4().hex}",

@@ -1,7 +1,7 @@
 """Canonical enums, strict Pydantic DTOs, and error envelopes for ZRent S1."""
 from enum import Enum
-from typing import Any, Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Annotated, Any, Literal
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 
 class StrictModel(BaseModel):
@@ -142,9 +142,104 @@ class IncomeTarget(StrictModel):
     roomId: str = Field(..., min_length=1, max_length=32)
 
 
+class ParkingTarget(StrictModel):
+    zoneId: ZoneId | None = None
+
+    @model_validator(mode="after")
+    def reject_null_zone(self) -> "ParkingTarget":
+        if "zoneId" in self.model_fields_set and self.zoneId is None:
+            raise ValueError("zoneId must be omitted or set to a valid parking zone")
+        return self
+
+
+ReviewDraftId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+ReviewVersion = Annotated[int, Field(strict=True, ge=1)]
+
+
+class ResidentReviewTarget(StrictModel):
+    draftId: ReviewDraftId
+    draftVersion: ReviewVersion
+
+
+FACILITY_ACTIONS = frozenset({
+    RequestAction.facility_booking, RequestAction.facility_cancel, RequestAction.facility_reschedule,
+})
+FacilityReference = Annotated[str, Field(strict=True, min_length=1, max_length=128, pattern=r"\S")]
+
+
+class FacilityBookingTarget(StrictModel):
+    slotOfferId: FacilityReference
+
+
+class FacilityCancelTarget(StrictModel):
+    bookingId: FacilityReference
+    expectedVersion: Annotated[int, Field(strict=True, ge=1)]
+
+
+class FacilityRescheduleTarget(FacilityCancelTarget):
+    slotOfferId: FacilityReference
+
+
 class CreateRequestBody(StrictModel):
-    action: RequestAction
+    action: RequestAction | Literal["parking_exclusive"]
     target: dict[str, Any]
+
+
+class ReviewDraftContent(StrictModel):
+    body: str = Field(min_length=1)
+    tags: list[ReviewTag]
+
+    @field_validator("body")
+    @classmethod
+    def reject_blank_body(cls, body: str) -> str:
+        if not body.strip():
+            raise ValueError("review body must contain text")
+        return body
+
+    @field_validator("tags")
+    @classmethod
+    def deduplicate_tags(cls, tags: list[ReviewTag]) -> list[ReviewTag]:
+        return list(dict.fromkeys(tags))
+
+
+class ReviewDraftUpdateBody(ReviewDraftContent):
+    expectedVersion: ReviewVersion
+
+
+class ReviewDraftCreateBody(ReviewDraftContent):
+    communityId: Annotated[str, StringConstraints(min_length=1)]
+    draftId: ReviewDraftId | None = None
+    expectedVersion: ReviewVersion | None = None
+
+    @model_validator(mode="after")
+    def validate_update_pair(self) -> "ReviewDraftCreateBody":
+        if self.model_fields_set.intersection({"draftId", "expectedVersion"}) and (
+            self.draftId is None or self.expectedVersion is None
+        ):
+            raise ValueError("draftId and expectedVersion must be supplied together")
+        return self
+
+
+class ReviewDraftResult(StrictModel):
+    ok: Literal[True] = True
+    draftId: str
+    draftVersion: int
+    requestId: str
+    bodyPreview: str
+
+
+class PublicReview(StrictModel):
+    body: str
+    tags: list[ReviewTag]
+    verifiedAt: str
+    validUntil: str
+    historical: bool
+
+
+class PublicReviewList(StrictModel):
+    ok: Literal[True] = True
+    items: list[PublicReview]
+    nextCursor: str | None
 
 
 class ConfirmOccupancyBody(StrictModel):
@@ -159,6 +254,25 @@ class OccupancyConfirmation(BaseModel):
     credentialIssueId: str
     occupancyStatus: Literal["confirmed"] = "confirmed"
     credentialStatus: Literal["pending_issuance"] = "pending_issuance"
+
+
+class OccupancyRevocation(StrictModel):
+    ok: Literal[True] = True
+    occupancyId: str
+    version: int
+    revokedAt: str
+    chainRevocationStatus: Literal["not_requested"] = "not_requested"
+
+
+class ResidenceAssociationBody(ConfirmOccupancyBody):
+    bookingId: str = Field(min_length=1, max_length=128)
+
+
+class ResidenceAssociation(StrictModel):
+    ok: Literal[True] = True
+    occupancyId: str
+    version: int
+    holderAssociationStatus: Literal["verified"] = "verified"
 
 
 class TrackResidenceIssuanceBody(StrictModel):
@@ -195,7 +309,7 @@ class ResidenceIssuanceTracking(BaseModel):
 class ResidencyStatus(BaseModel):
     ok: Literal[True] = True
     occupancyStatus: Literal["not_confirmed", "confirmed"] = "not_confirmed"
-    credentialStatus: Literal["not_started", "pending_issuance", "issued"] = "not_started"
+    credentialStatus: Literal["not_started", "pending_issuance", "issued", "revoked"] = "not_started"
 
 
 class ConsentBody(StrictModel):

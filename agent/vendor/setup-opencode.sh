@@ -18,7 +18,7 @@ if [ "$(git -C "$TARGET" rev-parse HEAD)" != "$COMMIT" ]; then
   exit 1
 fi
 
-for name in internal.patch confirmation-stop.patch runtime-provider.patch; do
+for name in internal.patch confirmation-stop.patch runtime-provider.patch facility-runtime.patch; do
   patch="$OVERLAY/$name"
   if git -C "$TARGET" apply --check "$patch" 2>/dev/null; then
     git -C "$TARGET" apply "$patch"

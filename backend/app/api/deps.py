@@ -1,7 +1,7 @@
 """Trusted caller authentication and ConversationBinding resolution."""
 import uuid
 from secrets import compare_digest
-from fastapi import Header, Request
+from fastapi import Depends, Header, Request
 
 from app.business.contracts import NextAction
 from app.business.service import CallerContext, DomainError, PropertyCaller, ZRentService
@@ -76,3 +76,32 @@ def resolve_caller(
         "未登录或缺少可信身份凭据。",
         next_action=NextAction.none,
     )
+
+
+def resolve_booking_reader(
+    request: Request,
+    x_zrent_property_token: str | None = Header(default=None),
+    x_zrent_user_id: str | None = Header(default=None),
+    x_zrent_service_token: str | None = Header(default=None),
+    x_zrent_runtime_session_id: str | None = Header(default=None),
+    x_trace_id: str | None = Header(default=None),
+) -> CallerContext | PropertyCaller:
+    if x_zrent_property_token is not None:
+        try:
+            return resolve_property_caller(request, x_zrent_property_token, x_trace_id)
+        except DomainError:
+            raise DomainError(401, "unauthenticated", "Invalid property credentials.") from None
+    caller = resolve_caller(request, x_zrent_user_id, x_zrent_service_token, x_zrent_runtime_session_id, x_trace_id)
+    if caller.actor_type != "renter":
+        raise DomainError(401, "unauthenticated", "An authenticated renter or property reader is required.")
+    return caller
+
+
+def require_facility_catalog(
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+) -> CallerContext:
+    if not svc.settings.zrent_enable_facilities:
+        raise DomainError(422, "unsupported_action", "社区设施功能当前未启用。")
+    svc.check_agent_badge(caller)
+    return caller
