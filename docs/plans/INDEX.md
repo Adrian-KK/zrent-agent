@@ -1,5 +1,9 @@
 # ZRent 实施方案索引
 
+## 当前交付
+
+[Stage Two 两天收尾分工与验收](phase04-stage-two-demo-handoff.md) 记录三组交付和候选版本验收。
+
 ## 基础设计参考
 
 | 文件名 | Phase | 范围 | 状态 |
@@ -17,7 +21,7 @@
 
 ## 旧联调版本
 
-[整理前的第一阶段联调快照](https://github.com/Adrian-KK/zrent-agent/tree/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed) 保留当时的完整目录和说明。当前开发从 [Stage One 主线](../../README.md) 开始。
+[整理前的第一阶段联调快照](https://github.com/Adrian-KK/zrent-agent/tree/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed) 保留当时的完整目录和说明。当前开发从 [Stage One 复现入口](../../README.md#第一阶段开发入口) 开始。
 
 ## 维护约定
 

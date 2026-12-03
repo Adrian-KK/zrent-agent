@@ -1,8 +1,8 @@
 # ZRent Agent 项目开发蓝图
 
-> 创建日期：2026-11-24；最近更新：2026-12-01。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，OpenCode 专用 Agent 执行基线、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)，源码接入与预约扩展细化见 [Phase 03](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md)。
+> 创建日期：2026-11-24；最近更新：2026-12-04。范围与架构入口；业务状态与递进依赖见 [Phase 01](docs/plans/phase01-progressive-rental-flow.md)，OpenCode 专用 Agent 执行基线、分工排期与退出规则见 [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md)，源码接入与预约扩展细化见 [Phase 03](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md)。
 >
-> 第一阶段实现与验收以 [Stage One 交接首页](README.md) 为准。以下内容保留总体设计和历史进度，供后续开发查阅。
+> 当前里程碑为 [Stage Two 两天收尾](docs/plans/phase04-stage-two-demo-handoff.md)，覆盖收入、测试网付款、入住签发、停车、匿名评论和设施预约。第一阶段见 [Stage One 复现入口](README.md#第一阶段开发入口)。以下内容保留总体设计和历史进度。
 
 ## 一、决策点总览
 
