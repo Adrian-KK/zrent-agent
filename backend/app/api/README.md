@@ -12,6 +12,22 @@
 
 [第一阶段目标、截止与接口契约](../../../README.md#第一阶段开发入口)
 
+## 核心接口（演示共用）
+
+以下接口是演示流程 1–6 共用的契约。所有接口挂在 `/api` 下。租客身份用 `X-ZRent-User-Id`；受信 Agent 调用用 `X-ZRent-Service-Token`（后端 `ZRENT_SERVICE_TOKEN`）；物业调用用 `X-ZRent-Property-Token`（后端 `ZRENT_PROPERTY_SERVICE_TOKEN`）；签发内部调用用 `X-ZRent-Issuer-Token`（后端 `ZRENT_ISSUER_SERVICE_TOKEN`）。令牌缺失或错误返回 `403 permission_denied`。
+
+| 接口 | 行为 |
+| --- | --- |
+| `GET /api/rooms` | 房源列表（`demo/rooms.json`，34 间房，18 栋楼）。 |
+| `GET /api/rooms/{roomId}` | 房源详情与公开的收入/停车规则。 |
+| `POST /api/requests` | 创建申请（`action` + `target`），冻结 `PolicySnapshot`。需 `Idempotency-Key`。`action` 包括 `income_precheck`、`parking_general`、`resident_review`（设施预约走 Agent 工具，见下）。创建示例：`{"action":"income_precheck","target":{"roomId":"B02"}}`。服务端定用户、Agent、门槛与受信签发方。 |
+| `GET /api/requests/{requestId}` | 查询申请状态、回执摘要、`waitReason` 与下一步（UI 与 Agent 共用）。 |
+| `GET /api/me/residency` | 当前租客的居住凭证状态（B02 卡每 3 秒轮询，读到 `issued` 停止）。 |
+| `POST /api/property/occupancies/{occupancyId}/confirm` | 物业确认入住，需 `X-ZRent-Property-Token`。付款开关打开时，须先有该租约的 `confirmed` 付款，否则 `409 payment_required`。确认后触发居住凭证签发流程。 |
+| `POST /api/internal/issuer/credential-issues/claim` | 签发内部认领，需 `X-ZRent-Issuer-Token`。 |
+
+申请的标准流程：创建申请 → 租客确认 Consent → 生成一次性挑战（`GET /api/requests/{id}/proof-request` 读取）→ 钱包提交证明（`POST /api/requests/{id}/presentation`，原始证明只提交给验证端点，不进 LLM 提示词、日志或公开评论）→ 后端双层核验后写入回执。同一申请能查回原记录，另一租客的会话无法读取。
+
 ## 测试网房租付款
 
 `ZRENT_ENABLE_PAYMENTS=true` 且 `ZRENT_CONCORDIUM_NETWORK=testnet` 时开放付款 API。付款默认关闭。启用付款后，物业确认入住前必须查到该租约的 `confirmed` 付款，否则返回 `409 payment_required`。关闭开关时入住沿用原流程。

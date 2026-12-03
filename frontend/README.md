@@ -1,5 +1,7 @@
 # GUI、CLI 与钱包交互
 
+> 第二阶段（演示流程：预检 → 付款 → 入住 → 停车/评论/订场）见 [stage-two 分工](../docs/plans/phase04-stage-two-demo-handoff.md) 与 [联调指南](../docs/plans/stage-two-integration-guide.md)。本文件的前端页面说明仍以第一阶段（/b02、/c03、/verify）为主，第二阶段页面（付款、停车、评论、设施）按联调指南接入。
+
 **负责岗位**　前端与钱包交互。
 
 **文件放置**　React 页面放 `src/pages/`，确认和状态组件放 `src/components/`，浏览器 API 适配放 `src/api/`，钱包放 `src/wallet/`。Node.js CLI 放 `cli/`，两端共用的类型、请求客户端核心和状态映射放 `shared/`。现阶段以[共享房源](../demo/rooms.json)和[接口说明](../backend/app/api/README.md)联调。

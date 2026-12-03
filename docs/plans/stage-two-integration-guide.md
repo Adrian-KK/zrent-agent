@@ -1,6 +1,6 @@
 # Stage Two 联调指南（第二阶段演示流程）
 
-基线：`main@734f72e`。本指南按演示顺序写：先把后端和前端跑起来，再按顺序走通整条流程。验收标准见 [phase04-stage-two-demo-handoff.md](./phase04-stage-two-demo-handoff.md)。
+基线：`main` 最新提交（2026-12-04，后端已合入 main；写本指南时为 `566a1fe`，含前端联调补丁：Badge 门禁兜底、足球场日历默认、设施接口文档）。本指南按演示顺序写：先把后端和前端跑起来，再按顺序走通整条流程。验收标准见 [phase04-stage-two-demo-handoff.md](./phase04-stage-two-demo-handoff.md)。
 
 ## 一、启动
 
@@ -19,11 +19,16 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 | 变量 | 值 | 说明 |
 | --- | --- | --- |
-| `ZRENT_INCOME_REGISTRY_INDEX` | `13139` | B02 用的 $22,500 收入凭证在 13139:0（默认 13117 的签发密钥已丢失，不要用默认） |
-| `ZRENT_ENABLE_PAYMENTS` | `true` | 打开付款，否则入住确认不查付款 |
+| `ZRENT_INCOME_REGISTRY_INDEX` | `13139` | B02 用的 $22,500 收入凭证在 13139:0（不要用默认的 13117，它的签发密钥已丢失；13181 是 C03 真钱包测试用的另一个登记号，B02 演示不用） |
+| `ZRENT_ENABLE_PAYMENTS` | `true` | 打开付款，否则入住确认不查付款。默认关闭，`.env.example` 里已有该项。 |
 | `ZRENT_CONCORDIUM_NETWORK` | `testnet` | 强制测试网 |
-| `ZRENT_PROPERTY_SERVICE_TOKEN` | 自行生成一个随机值 | 物业确认入住用的 token，前后端保持一致 |
-| `ZRENT_ISSUER_SERVICE_TOKEN` | 自行生成一个随机值 | 签发回写用的 token |
+| `ZRENT_ENABLE_FACILITIES` | `true` | 打开设施接口（查目录、查时段、预约）。默认关闭，演示必须显式设为 `true`（`.env.example` 里已写 `true`，照抄就行）。 |
+| `ZRENT_PROPERTY_SERVICE_TOKEN` | 自行生成一个随机值 | 物业确认入住用的 token，调用时放请求头 `X-ZRent-Property-Token` |
+| `ZRENT_ISSUER_SERVICE_TOKEN` | 自行生成一个随机值 | 签发回写用的 token，调用时放请求头 `X-ZRent-Issuer-Token` |
+
+`ZRENT_ENABLE_SITE_ACCESS` 保持 `false` 即可（入场核验 WebAuthn 才需要，订场演示不需要）。`ZRENT_PAYMENT_RECIPIENT` 默认已是演示物业账户（`3bybdfgUt9QXP35kotmTnhb7wzQA255SepqqzUm4qmCFo1iGpK`），不用改。
+
+测试网 CCD：演示付款 6.9 CCD 由租客钱包出。用户的测试钱包里有约 19,609 CCD，联调和录演示时用该钱包付款。其他人本地测试需要测试网 CCD 时，从 Concordium 测试网水龙头领取。
 
 以下两项**不用设**，已有默认值：
 
@@ -40,7 +45,7 @@ npm run dev
 
 ### 日历 Agent（仅足球场排期需要）
 
-足球场查可用时段要读日历。读只读 fork 在 `D:\Codex\zrent-calendar-agent-fork`（或仓库对应位置），默认接 `http://127.0.0.1:8080/a2a`。没跑起来时，查时段返回 `partial` + `availability_unknown`，不要把未知当作空闲；预订本身以 SQLite 为准，不会被日历阻塞。
+足球场查可用时段要读日历。读只读 fork 在 PC 的 `D:\Codex\zrent-calendar-agent-fork`（不在仓库内），默认接 `http://127.0.0.1:8080/a2a`。没跑起来时，查时段返回 `partial` + `availability_unknown`，不要把未知当作空闲；预订本身以 SQLite 为准，不会被日历阻塞（日历只是排期投影）。
 
 ## 二、演示流程（按顺序）
 
@@ -84,7 +89,7 @@ npm run dev
 
 - 查时段：`POST /api/facility-slot-queries`，例如 `{"facilityIds":["soccer"],"timeMin":"2026-12-05T09:00:00-05:00","timeMax":"2026-12-05T21:00:00-05:00","durationMinutes":60}`。时区固定 `America/New_York`，时段按整小时，`durationMinutes` 只能是 60 或 120。
 - 报价（`slotOfferId`）有效期 120 秒，过期要重新查。
-- Agent 用 `create_facility_booking_request` 创建预约申请（带上 `slotOfferId`），租客确认 Consent 并出示居住证明，后端核验通过后写入预约。
+- Agent 用 `create_facility_booking_request` 创建预约申请（带上 `slotOfferId`），租客确认 Consent 并出示居住证明，后端核验通过后写入预约。注意：创建预约没有前端直接调的 HTTP 接口，走 Agent 工具（前端通过 Agent 对话/CLI 触发，见前端 README“网页与 CLI 联调”）；前端直接调的只有查时段（`POST /api/facility-slot-queries`）和查预约（`GET /api/bookings/{bookingId}`）。
 - 原预约（`GET /api/bookings/{bookingId}`）显示设施、时段和确认状态。
 
 ### 7. 失败用例（至少做一个）
