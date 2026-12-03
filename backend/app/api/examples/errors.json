@@ -1,0 +1,41 @@
+{
+  "contractVersion": "2026-11-28.s1",
+  "examples": {
+    "cross_renter_404": {
+      "ok": false,
+      "error": {
+        "code": "not_found_or_not_owned",
+        "retryable": false,
+        "nextAction": "none",
+        "message": "申请不存在或无权访问。"
+      }
+    },
+    "idempotency_conflict_409": {
+      "ok": false,
+      "error": {
+        "code": "idempotency_conflict",
+        "retryable": false,
+        "nextAction": "refresh_request",
+        "message": "相同的 Idempotency-Key 不能用于不同的业务参数。"
+      }
+    },
+    "agent_untrusted_403": {
+      "ok": false,
+      "error": {
+        "code": "agent_untrusted",
+        "retryable": false,
+        "nextAction": "none",
+        "message": "Agent Badge 已被撤销，后端已拒绝受理。"
+      }
+    },
+    "verifier_unavailable_503": {
+      "ok": false,
+      "error": {
+        "code": "verifier_unavailable",
+        "retryable": true,
+        "nextAction": "wait_service",
+        "message": "Concordium 验证服务暂不可用，原申请已保留，请稍后核对或重试。"
+      }
+    }
+  }
+}

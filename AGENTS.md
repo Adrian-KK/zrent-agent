@@ -199,6 +199,6 @@ Phase 03 is a design supplement, not implementation evidence. Its OpenCode refer
 | `docs/plans/INDEX.md` | Active & archived implementation plans |
 | `docs/plans/phase01-progressive-rental-flow.md` | Business state machines, parking/review rules, foundational product baseline |
 | `docs/plans/phase02-opencode-dedicated-agent.md` | 2026-11-27 OpenCode dedicated agent execution plan, C1–C5, schedule & fallback rules |
-| `docs/plans/phase03-zrent-agent-framework-draft.md` | Source-grounded OpenCode integration, task lifecycle, calendar, booking, access and acceptance design |
-| `docs/plans/phase03-tool-api-contracts.md` | Proposed 14-tool inputs, REST endpoints, business objects, state and error contracts; not yet implemented |
+| [Archived phase03-zrent-agent-framework-draft.md](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md) | Source-grounded OpenCode integration, task lifecycle, calendar, booking, access and acceptance design |
+| [Archived phase03-tool-api-contracts.md](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-tool-api-contracts.md) | Proposed 14-tool inputs, REST endpoints, business objects, state and error contracts; not yet implemented |
 | `demo/README.md` | Catalog fields (`demo/rooms.json`), pricing basis, Phase 1 examples |

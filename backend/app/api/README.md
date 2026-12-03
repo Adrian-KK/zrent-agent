@@ -11,3 +11,86 @@
 3. 同一申请能查回原记录。另一租客的会话无法读取。原始钱包证明只提交给验证端点。
 
 [第一阶段目标、截止与接口契约](../../../README.md#第一阶段开发入口)
+
+## 测试网房租付款
+
+`ZRENT_ENABLE_PAYMENTS=true` 且 `ZRENT_CONCORDIUM_NETWORK=testnet` 时开放付款 API。付款默认关闭。启用付款后，物业确认入住前必须查到该租约的 `confirmed` 付款，否则返回 `409 payment_required`。关闭开关时入住沿用原流程。
+
+演示按 **1 CCD = 1,000 美元房租**换算。B02 月租 $6,900，意向金额为 **6.9 CCD（6,900,000 micro-CCD）**。这一比例仅用于模拟。收款账户通过服务端 `ZRENT_PAYMENT_RECIPIENT` 配置。付款金额和双方账户在链上公开，收入资格和居住资格仍由 ZK 证明。
+
+| 接口 | 行为 |
+| --- | --- |
+| `POST /api/payments` | 需要 `Idempotency-Key`、有效租约和已通过的同房源收入预检，以及后端 Badge 核验。首次创建返回 `201`，同一租客以相同幂等键和意向参数重试返回 `200` 及原意向。同一租约同一 UTC 月份已有 `pending` 或 `confirmed` 意向时，新键返回 `409 payment_already_exists`。 |
+| `GET /api/payments/{paymentId}` | 查询本人付款，返回状态与回执字段。 |
+| `GET /api/payments?leaseId=...` | 返回本人该租约的付款记录 `items`，按创建时间倒序。 |
+| `POST /api/payments/{paymentId}/transaction` | 租客本人确认钱包转账后上报 `transactionHash` 和钱包签名账户 `payerAddress`。等待测试网核验时返回 `202`。同一哈希与账户可安全重报，已进入终态时返回 `200`。 |
+| `POST /api/payments/{paymentId}/cancel` | 租客本人明确在钱包中拒绝，且尚未上报哈希时，发送无请求体的 POST。返回 `cancelled`，可用新幂等键重新创建意向。 |
+
+创建示例（使用当前 B02 预检申请 ID）：
+
+```json
+{"roomId":"B02","leaseId":"lease-demo-b02","requestId":"req_example"}
+```
+
+服务器从目录和配置确定金额及收款方。可选的 `amountCcd` 和 `recipient` 用于校验客户端报价，传入不匹配的值返回 `409`。创建或上报请求中的未声明字段返回 `422`。租客身份沿用 S1 的本地集成认证。Agent 可在 Badge 校验后创建意向，钱包上报和取消接口仅对租客开放。
+
+钱包使用 `TransferWithMemo`，按返回的 `amountMicroCcd`、`recipient` 和 `memo` 构造转账。将 `memo` 按 `0x78 || len(70) || ("zrent-" + sha256hex(payment_id))` 编码为 CBOR 文本字符串。`0x78` 后接一个长度字节 `0x46`（十进制 70），再接 70 字节 ASCII，即 `zrent-` 和 `payment_id` 的 64 位小写 SHA-256 十六进制摘要。后端轮询 Concordium 测试网，核对最终交易的哈希、付款账户、收款账户、micro-CCD 金额与专属 memo。收到匹配且最终成功的交易后返回 `confirmed`，此时回执提供 `transactionHash`、`amountCcd`、`confirmedAt` 和 `explorerUrl`。链上拒绝或意向不匹配返回 `failed`。交易尚未最终确认或查询暂时不可用时保持 `pending`，继续查原意向。钱包返回结果不明确时，先查原钱包交易状态和原意向，再决定下一步，避免重复转账。
+
+## 普通停车和住户评价
+
+两个动作分别创建申请、记录租客 Consent、生成挑战和写入回执。申请需要当前有效租约、物业确认入住，以及已确认签发且能绑定持有人的测试网 `Residence`。服务端使用 `ZRENT_RESIDENCE_REGISTRY_INDEX` 和 `ZRENT_RESIDENCE_REGISTRY_SUBINDEX`。租客身份沿用 S1 本地集成使用的 `X-ZRent-User-Id`。受信 Agent 使用已有的服务端认证和会话绑定，创建申请或保存草稿时必须通过 Agent Badge 检查。
+
+### 申请和证明
+
+`POST /api/requests` 需要 `Idempotency-Key`。普通停车可明确选择区域，或省略 `zoneId`，由后端从当前可用的 Residence 签发记录解析唯一的区。
+
+```json
+{"action":"parking_general","target":{"zoneId":"B"}}
+```
+
+创建返回 `201`，响应包含 `action: "parking_general"`、`data.zoneId` 和 `nextAction: "open_confirm_card"`。以相同参数和幂等键重试返回 `200` 及原申请。显式申请异区时依然按该区生成证明条件。请求 `parking_exclusive` 返回 `422 unsupported_action`。
+
+评价草稿已关联独立申请。以下入口返回该草稿版本的已有申请（`200`）。
+
+```json
+{"action":"resident_review","target":{"draftId":"drf_example","draftVersion":1}}
+```
+
+1. 租客向 `POST /api/requests/{requestId}/consent` 发送 `Idempotency-Key` 及 `{"expectedVersion":1}`。评价还需要 `"confirmedContentVersion":1`，应使用草稿响应中的 `draftVersion`。
+2. 租客向 `GET /api/requests/{requestId}/proof-request` 读取 `challenge`、`registryIndex`、`registrySubindex`、`network`、`credentialType`、`statement`、`expiresAt`。证明条件为 `{"type":"AttributeInSet","attributeTag":"buildingId","set":["B01","B02","B03","B04"]}`（B 区示例）。评价使用整个社区的 18 栋楼。挑战最长 600 秒，重复读取使用原挑战。
+3. 租客向 `POST /api/requests/{requestId}/presentation` 提交 `{"outcome":"presentation","presentation":{...}}` 或钱包实际结果 `{"outcome":"proof_not_obtained"}` / `{"outcome":"user_cancelled"}`。成功状态为停车 `verified/completed`、评价 `verified/published`，两者的 `nextAction` 均为 `none`。若收到 `503 verifier_unavailable`，原挑战在有效期内可以重试。
+4. `GET /api/requests/{requestId}` 和 `GET /api/requests?type=parking_general&type=resident_review` 读取本人状态和摘要。正文预览通过草稿接口返回。
+
+### 评价草稿与公开列表
+
+`POST /api/review-drafts` 新建草稿并返回 `201`。允许标签为 `property_service`、`facility_maintenance`、`living_environment`、`safety_parking`、`other`。重复标签按首次出现去重。
+
+```json
+{"communityId":"zrent-harbor","body":"Lobby maintenance requests were handled promptly.","tags":["property_service"]}
+```
+
+```json
+{"ok":true,"draftId":"drf_example","draftVersion":1,"requestId":"req_example","bodyPreview":"Lobby maintenance requests were handled promptly."}
+```
+
+租客可以用 `PATCH /api/review-drafts/{draftId}` 提交 `{"expectedVersion":1,"body":"Updated review.","tags":["other"]}`。也可在 `POST /api/review-drafts` 配对传入 `draftId` 和 `expectedVersion`，连同社区、正文及标签一起保存。草稿保存可加 `Idempotency-Key`；改稿后重复提交已被替换的保存请求会收到 `409 stale_version`。正文或标签发生变化时，响应返回新版本和独立申请，旧版未完成申请的挑战作废。旧版已发布内容保留当时确认的正文和标签。
+
+`GET /api/communities/zrent-harbor/reviews?limit=5` 可匿名读取。按发布时间由新到旧，后续页传回响应中的 `nextCursor`，例如 `?limit=5&cursor=12`。
+
+```json
+{
+  "ok": true,
+  "items": [
+    {
+      "body": "Lobby maintenance requests were handled promptly.",
+      "tags": ["property_service"],
+      "verifiedAt": "2026-12-02T04:00:00+00:00",
+      "validUntil": "2027-01-01T04:00:00+00:00",
+      "historical": false
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+`validUntil` 使用核验当时的租约和凭证到期时间中较早的一个。到达该时点后，`historical` 变为 `true`。状态表达核验时点及其记录的有效期。

@@ -1,0 +1,41 @@
+{
+  "contractVersion": "2026-11-28.s1",
+  "description": "POST /api/requests (income_precheck draft created, pauses turn waiting for renter consent)",
+  "request": {
+    "headers": {
+      "Idempotency-Key": "op_b02_example_001"
+    },
+    "body": {
+      "action": "income_precheck",
+      "target": {
+        "roomId": "B02"
+      }
+    }
+  },
+  "response": {
+    "ok": true,
+    "contractVersion": "2026-11-28.s1",
+    "requestId": "req_example_b02",
+    "version": 1,
+    "action": "income_precheck",
+    "proofStatus": "not_started",
+    "businessStatus": "awaiting_confirmation",
+    "calendarSyncStatus": "not_applicable",
+    "waitReason": "waiting_user",
+    "nextAction": "open_confirm_card",
+    "cardRef": {
+      "kind": "request",
+      "id": "req_example_b02"
+    },
+    "verificationUrl": "/verify/req_example_b02",
+    "data": {
+      "roomId": "B02",
+      "roomName": "河畔公寓 · 两居室",
+      "monthlyRent": 6900,
+      "minimumMonthlyIncome": 20700,
+      "currency": "USD",
+      "ruleVersion": "zrent-harbor-2026-11-28",
+      "expiresAt": "2026-11-28T10:30:00+00:00"
+    }
+  }
+}

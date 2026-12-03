@@ -1,0 +1,85 @@
+diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
+--- a/packages/core/src/session/model-request.ts
++++ b/packages/core/src/session/model-request.ts
+@@ -268,11 +268,16 @@
+     const hooks = yield* PluginHooks.Service
+     const transport = yield* SessionModelTransport.Service
+     const app = yield* App.Service
++    const toolBudgets = new Map<string, { expires: number; calls: number; activeReads: number }>()
+     const prepare = Effect.fn("SessionModelRequest.prepare")(function* <
+       S extends SessionRequest & { tools?: Definitions },
+     >(kind: SessionRequestKind, input: Input, shape: (draft: SessionRequest, tools: Definitions) => Effect.Effect<S>) {
+       const session = input.session
+       const model = input.model
++      const facilityRun = input.agent === "zrent" && process.env.ZRENT_MODE === "1" &&
++        process.env.ZRENT_ENABLE_FACILITIES === "true"
++      const runMessageID = facilityRun ? input.messages.findLast((message) => message.role === "user")?.id : undefined
++      let draftAccepted = false
+       const scope = { sessionID: session.id, agent: input.agent, model: model.ref, kind }
+       const tools = input.tools ?? {
+         definitions: [],
+@@ -437,7 +442,33 @@
+         // including declines a tool rethrew and its wrapper attached to a Tool.Error, as Promise
+         // plugin tools do.
+         executeTool: (call: Parameters<Prepared["executeTool"]>[0]) =>
+-          tools.execute({ ...call, definitions: hooked }).pipe(
++          Effect.suspend(() => {
++            if (runMessageID) {
++              const now = Date.now()
++              for (const [key, budget] of toolBudgets) {
++                if (budget.expires + 30_000 <= now) toolBudgets.delete(key)
++              }
++              const key = session.id + ":" + runMessageID
++              const budget = toolBudgets.get(key) ?? { expires: now + 30_000, calls: 0, activeReads: 0 }
++              toolBudgets.set(key, budget)
++              if (++budget.calls > 6 || budget.expires <= now)
++                return Effect.fail(new Tool.Error({ message: "tool_budget_exceeded" }))
++              const resolvedName = hooked.get(call.call.name)?.name ?? call.call.name
++              const reads = ["list_facilities", "find_facility_slots", "get_room", "get_request_status", "search_rooms"]
++              if (reads.includes(resolvedName)) {
++                if (budget.activeReads >= 2) return Effect.fail(new Tool.Error({ message: "tool_budget_exceeded" }))
++                budget.activeReads++
++                return tools.execute({ ...call, runMessageID, definitions: hooked }).pipe(
++                  Effect.ensuring(Effect.sync(() => { budget.activeReads-- })),
++                )
++              }
++              if (resolvedName === "create_facility_booking_request" || resolvedName === "create_income_check_draft") {
++                if (draftAccepted) return Effect.fail(new Tool.Error({ message: "tool_batch_conflict" }))
++                draftAccepted = true
++              }
++            }
++            return tools.execute({ ...call, runMessageID, definitions: hooked })
++          }).pipe(
+             Effect.catchCauseFilter(
+               (cause) => {
+                 const decline = cause.reasons
+diff --git a/packages/core/src/tool.ts b/packages/core/src/tool.ts
+--- a/packages/core/src/tool.ts
++++ b/packages/core/src/tool.ts
+@@ -111,6 +111,7 @@
+     readonly sessionID: SessionSchema.ID
+     readonly agent: Agent.ID
+     readonly messageID: SessionMessage.ID
++    readonly runMessageID?: string
+     readonly call: ToolCall
+     readonly progress?: (update: Tool.Metadata) => Effect.Effect<void>
+     /** Completes when the user asks the call to stop; see `Tool.Context.cancel`. */
+@@ -390,6 +391,7 @@
+                 sessionID: input.sessionID,
+                 agent: input.agent,
+                 messageID: input.messageID,
++                runMessageID: input.runMessageID,
+                 id: Tool.CallID.make(input.call.id),
+                 progress: input.progress ?? (() => Effect.void),
+                 cancel: input.cancel,
+diff --git a/packages/schema/src/tool.ts b/packages/schema/src/tool.ts
+--- a/packages/schema/src/tool.ts
++++ b/packages/schema/src/tool.ts
+@@ -35,6 +35,7 @@
+   readonly sessionID: Session.ID
+   readonly agent: Agent.ID
+   readonly messageID: SessionMessage.ID
++  readonly runMessageID?: string
+   readonly id: CallID
+   readonly progress: (update: Metadata) => Effect.Effect<void>
+   /**

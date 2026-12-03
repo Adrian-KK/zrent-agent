@@ -1,0 +1,10 @@
+body {
+  margin: 0;
+  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #1c2333;
+  background: #f4f6fa;
+}
+
+.shell {
+  padding: 32px 16px;
+}

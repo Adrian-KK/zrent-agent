@@ -1,0 +1,164 @@
+diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/session/runner/step.ts
+index faf50c6..c44254d 100644
+--- a/packages/core/src/session/runner/step.ts
++++ b/packages/core/src/session/runner/step.ts
+@@ -101,6 +101,7 @@ export const make = Effect.gen(function* () {
+       started,
+     })
+     let endsTurn = false
++    let zrentConfirmationReady = false
+     const toolRuns: Array<{
+       readonly call: ToolCall
+       readonly fiber: Fiber.Fiber<void, Permission.DeclinedError | QuestionTool.CancelledError>
+@@ -155,7 +156,22 @@ export const make = Effect.gen(function* () {
+                 Effect.flatMap(toolOutput.truncate),
+                 Effect.flatMap((outcome) => {
+                   if (input.endsTurnTool !== undefined && event.name === input.endsTurnTool) endsTurn = true
+-                  return publisher.toolExecution(event.id, event.name, outcome)
++                  const publish = publisher.toolExecution(event.id, event.name, outcome)
++                  if (
++                    process.env.ZRENT_MODE === "1" &&
++                    input.agent === "zrent" &&
++                    (event.name === "create_income_check_draft" || event.name === "create_facility_booking_request") &&
++                    outcome.metadata?.zrentPauseTurn === true &&
++                    (event.name === "create_facility_booking_request" || outcome.metadata.truncated !== true)
++                  )
++                    return publish.pipe(
++                      Effect.tap(() =>
++                        Effect.sync(() => {
++                          zrentConfirmationReady = true
++                        }),
++                      ),
++                    )
++                  return publish
+                 }),
+                 Effect.catchTag("Tool.Error", (error) =>
+                   publisher.failTool(event.id, toSessionError(error), error.metadata).pipe(Effect.asVoid),
+@@ -248,7 +264,7 @@ export const make = Effect.gen(function* () {
+         )
+           return Outcome.RecoverFull()
+         const retry =
+-          llmFailure && llmError && !isContextOverflowFailure(llmFailure)
++          !zrentConfirmationReady && llmFailure && llmError && !isContextOverflowFailure(llmFailure)
+             ? yield* restore(
+                 input.retry(
+                   llmFailure,
+@@ -331,6 +347,8 @@ export const make = Effect.gen(function* () {
+         if (tools.interrupted && tools.failure) return yield* Effect.failCause(tools.failure)
+         if (tools.interrupted && Exit.isFailure(joined)) return yield* Effect.failCause(joined.cause)
+         if (record.failure) return yield* new StepFailedError({ error: record.failure })
++        // The confirmation card already supplies the next step, even if the model hit its output limit.
++        if (zrentConfirmationReady) return Outcome.Completed({ needsContinuation: false })
+         const needsContinuation =
+           !endsTurn && input.prepared.request.toolChoice?.type !== "none" && record.needsContinuation
+         if (record.finish?.finish === "length") return Outcome.OutputLimit({ needsContinuation })
+diff --git a/packages/core/test/session-step.test.ts b/packages/core/test/session-step.test.ts
+index 1d30175..9d30e09 100644
+--- a/packages/core/test/session-step.test.ts
++++ b/packages/core/test/session-step.test.ts
+@@ -36,13 +36,42 @@ const it = testEffect(
+   ),
+ )
+
+-for (const fixture of [
++const toolFixtures: readonly {
++  finish: "stop" | "content-filter" | "tool-calls" | "length"
++  toolChoice?: "none"
++  zrent?: { enabled: boolean; confirmed: boolean; truncated?: true }
++  continues?: boolean
++}[] = [
+   { finish: "stop", toolChoice: undefined },
+   { finish: "content-filter", toolChoice: undefined },
+   { finish: "stop", toolChoice: "none" },
+-] as const) {
+-  it.effect(`settles ${fixture.finish} with tool choice ${fixture.toolChoice ?? "default"}`, () =>
++  { finish: "tool-calls", zrent: { enabled: true, confirmed: true }, continues: false },
++  { finish: "length", zrent: { enabled: true, confirmed: true }, continues: false },
++  { finish: "tool-calls", zrent: { enabled: true, confirmed: false }, continues: true },
++  { finish: "tool-calls", zrent: { enabled: false, confirmed: true }, continues: true },
++  { finish: "tool-calls", zrent: { enabled: true, confirmed: true, truncated: true }, continues: true },
++]
++
++for (const fixture of toolFixtures) {
++  const label = fixture.zrent
++    ? ` with ZRent mode ${fixture.zrent.enabled}, confirmation ${fixture.zrent.confirmed}, truncated ${fixture.zrent.truncated ?? false}`
++    : ` with tool choice ${fixture.toolChoice ?? "default"}`
++  it.effect(`settles ${fixture.finish}${label}`, () =>
+     Effect.gen(function* () {
++      const zrent = fixture.zrent
++      if (zrent)
++        yield* Effect.acquireRelease(
++          Effect.sync(() => {
++            const previous = process.env.ZRENT_MODE
++            process.env.ZRENT_MODE = zrent.enabled ? "1" : "0"
++            return previous
++          }),
++          (previous) =>
++            Effect.sync(() => {
++              if (previous === undefined) delete process.env.ZRENT_MODE
++              else process.env.ZRENT_MODE = previous
++            }),
++        )
+       const db = (yield* Database.Service).db
+       const llm = yield* TestLLM.Test
+       const sessionID = Session.ID.create()
+@@ -98,7 +127,11 @@ for (const fixture of [
+               reasoningTokens: 2,
+             },
+           },
+-          LLMEvent.toolCall({ id: "call-test", name: "test", input: {} }),
++          LLMEvent.toolCall({
++            id: "call-test",
++            name: zrent ? "create_income_check_draft" : "test",
++            input: {},
++          }),
+         ),
+       )
+       const result = yield* steps
+@@ -106,7 +139,7 @@ for (const fixture of [
+           isLocationClosed: () => false,
+           sessionID,
+           assistantMessageID,
+-          agent: Agent.defaultID,
++          agent: zrent ? Agent.ID.make("zrent") : Agent.defaultID,
+           model,
+           prepared: {
+             retry: () => Effect.void,
+@@ -115,7 +148,12 @@ for (const fixture of [
+             executeTool: () =>
+               Effect.sync(() => {
+                 executions++
+-                return { content: [{ type: "text", text: "Completed tool" }] }
++                return {
++                  content: [{ type: "text", text: "Completed tool" }],
++                  ...(zrent?.confirmed
++                    ? { metadata: { zrentPauseTurn: true, truncated: zrent.truncated } }
++                    : {}),
++                }
+               }),
+           },
+           retry: (_cause, _error, retry) =>
+@@ -124,11 +162,12 @@ for (const fixture of [
+           recoverOverflow: Effect.succeed(false),
+         })
+         .pipe(Effect.exit)
+-      expect(Exit.isSuccess(result)).toBe(fixture.finish === "stop")
++      const successfulStep = fixture.finish !== "content-filter"
++      expect(Exit.isSuccess(result)).toBe(successfulStep)
+       expect(executions).toBe(fixture.toolChoice === "none" ? 0 : 1)
+       if (Exit.isSuccess(result))
+         expect(result.value).toEqual(
+-          SessionStep.Outcome.Completed({ needsContinuation: fixture.toolChoice !== "none" }),
++          SessionStep.Outcome.Completed({ needsContinuation: fixture.continues ?? fixture.toolChoice !== "none" }),
+         )
+       expect(yield* llm.requests()).toHaveLength(1)
+       expect(captures).toBe(2)
+@@ -150,7 +189,7 @@ for (const fixture of [
+         .orderBy(asc(EventTable.seq))
+         .all()
+       const types = events.map((event) => event.type)
+-      const terminal = fixture.finish === "stop" ? "session.step.ended.1" : "session.step.failed.1"
++      const terminal = successfulStep ? "session.step.ended.1" : "session.step.failed.1"
+       expect(types.filter((type) => type === "session.step.streamed.1")).toHaveLength(1)
+       expect(types.filter((type) => type === terminal)).toHaveLength(1)
+       expect(types.indexOf("session.step.streamed.1")).toBeLessThan(types.indexOf(terminal))
