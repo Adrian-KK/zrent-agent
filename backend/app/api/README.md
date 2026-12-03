@@ -94,3 +94,25 @@
 ```
 
 `validUntil` 使用核验当时的租约和凭证到期时间中较早的一个。到达该时点后，`historical` 变为 `true`。状态表达核验时点及其记录的有效期。
+
+## 娱乐设施预订
+
+设施共 6 个：`basketball`（篮球场）、`soccer`（足球场）、`gym`（健身房）、`pool`（游泳池）、`tennis`（网球场）、`board_game_room`（棋牌室）。时区固定为 `America/New_York`，时段按整小时切分，`[start, end)`。合约版本 `2026-12-03.facilities.v1`。SQLite 是预订的唯一权威来源；Google 日历只是排期投影。
+
+| 接口 | 行为 |
+| --- | --- |
+| `GET /api/facilities` | 列出设施目录。查询参数 `type` 和 `date` 各只能提供一次，不接受请求体。 |
+| `POST /api/facility-slot-queries` | 查可用时段。只接受 JSON 请求体，不接受查询参数。`facilityIds` 1–16 个且不重复；`timeMin`/`timeMax` 为正区间且不超过 7 天；`durationMinutes` 只能是 60 或 120；`preferences.courtMode`（`half`/`full`）仅用于篮球场。返回 `queryId`、`queryStatus`（`complete`/`partial`）、`warningCode`（日历不可用时为 `availability_unknown`）、各资源状态，以及带 `slotOfferId` 的时段报价。报价有效期 120 秒（`expiresAt`），过期需重新查询。 |
+| `GET /api/bookings/{bookingId}` | 查询预约详情，返回状态（`confirmed`/`cancelled`/`superseded`/`completed`）、`calendarSyncStatus`、时段、可执行操作（`prepare_cancel`/`prepare_reschedule`/`start_entry`）和替补预约 ID。 |
+| `POST /api/property/facilities/{facility_id}/blackouts` | 物业设置黑名单时段，需 `Idempotency-Key` 和物业认证。 |
+| `POST /api/property/facilities/{facility_id}/blackouts/{blackout_id}/lift` | 物业解除黑名单时段。 |
+
+预约本身走标准的申请 → 同意 → 证明 → 业务 → 收据流程，与停车/评价一致：Agent 用 `create_facility_booking_request` 工具创建预约申请（带上查到的 `slotOfferId`），租客确认 Consent 后用钱包出示居住证明，后端核验通过后写入预约。预约申请需要当前有效租约、物业确认入住，以及已确认签发的测试网 `Residence`。报价过期（120 秒）或时段被占时，创建预约返回 `410 slot_offer_expired` 或 `409 slot_conflict`，需重新查询时段。
+
+查时段示例：
+
+```json
+{"facilityIds":["soccer"],"timeMin":"2026-12-05T09:00:00-05:00","timeMax":"2026-12-05T21:00:00-05:00","durationMinutes":60}
+```
+
+足球场已配置真实 Google 日历（`ZRent Soccer Field`，默认写在 `ZRENT_FACILITY_CALENDAR_MAP` 里）。日历不可用（包括没有配置日历映射的设施）时，返回 `partial` + `warningCode: availability_unknown`，不要把未知当作空闲。

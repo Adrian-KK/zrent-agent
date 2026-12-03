@@ -152,15 +152,22 @@ def test_agent_registry_gates_bound_draft(tmp_path, case, status, code, card_req
                               headers={"X-ZRent-User-Id": "untrusted-header"}).status_code == 404
 
 
-def test_default_backend_fails_closed_for_unconfigured_registry(tmp_path):
-    settings = Settings(_env_file=None, zrent_db_path=str(tmp_path / "closed.sqlite"),
+def test_default_backend_uses_simple_badge_gate_without_registry(tmp_path):
+    """No registry configured -> fall back to the simple badge gate (demo).
+
+    The Registry gate is only used once ZRENT_AGENT_REGISTRY_INDEX is set.
+    Without a live CIS-8004 registry the backend still enforces a mandatory
+    Badge check (simple gate, mode from ZRENT_AGENT_BADGE_MODE, default
+    "active"), so agent drafts are accepted instead of 503
+    registry_unconfigured. The Registry gate itself is covered by the
+    parametrized cases above when a registry IS configured.
+    """
+    settings = Settings(_env_file=None, zrent_db_path=str(tmp_path / "fallback.sqlite"),
                         zrent_agent_registry_index=None)
     with TestClient(create_app(settings=settings)) as client:
         binding = bind(client)
         response = create_draft(client, settings, binding["runtimeSessionId"])
-        assert response.status_code == 503
-        assert response.json()["error"]["code"] == "registry_unconfigured"
-        assert response.json()["error"]["retryable"] is False
+        assert response.status_code == 201
         renter_draft = client.post(
             "/api/requests", headers={**RENTER, "Idempotency-Key": "direct-renter-draft"},
             json={"action": "income_precheck", "target": {"roomId": "B02"}},

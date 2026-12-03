@@ -43,7 +43,16 @@ def create_app(
     db = Database(cfg.zrent_db_path)
     catalog = RoomCatalog(cfg.zrent_rooms_path)
     zk_verifier = verifier or HttpConcordiumVerifier(cfg.zrent_concordium_verifier_url)
-    gate = badge_gate if badge_gate is not None else RegistryBadgeGate(cfg)
+    if badge_gate is not None:
+        gate = badge_gate
+    elif cfg.zrent_agent_registry_index is None:
+        # No live CIS-8004 registry configured (demo): fall back to the simple
+        # badge gate instead of failing closed with 503 registry_unconfigured.
+        # Set ZRENT_AGENT_REGISTRY_INDEX (+ token id / contract name) to use
+        # the Registry gate once the agent is registered on testnet.
+        gate = AgentBadgeGate(mode=cfg.zrent_agent_badge_mode)
+    else:
+        gate = RegistryBadgeGate(cfg)
     service = ZRentService(
         settings=cfg,
         db=db,

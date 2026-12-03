@@ -32,7 +32,10 @@ class Settings(BaseSettings):
     zrent_concordium_network: str = "testnet"
     zrent_income_registry_index: int = Field(default=13117, ge=0)
     zrent_enable_facilities: bool = False
-    zrent_facility_calendar_map: str = Field(default="", repr=False)
+    zrent_facility_calendar_map: str = Field(
+        default="soccer-field-1=c22f48c5008c85be467b3e68ca218b73055b3ec0dfd49039ec0dc0df8b5c6e09@group.calendar.google.com",
+        repr=False,
+    )
     zrent_calendar_agent_url: str = Field(default="http://127.0.0.1:8080/a2a", repr=False)
     zrent_calendar_agent_token: SecretStr | None = None
     zrent_facility_sync_worker: bool = False
