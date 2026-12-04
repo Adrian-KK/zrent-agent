@@ -1,9 +1,27 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type PointerEvent } from "react";
 import { API_BASE, ApiError } from "../api/requests";
 import { getResidency, type CredentialStatus, type Residency } from "../api/residency";
-import styles from "./C03Card.module.css";
+import styles from "./B02Card.module.css";
 
 const POLL_MS = 3000;
+const MAX_TILT_DEGREES = 3;
+
+function updateTilt(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType !== "mouse") return;
+
+  const frame = event.currentTarget;
+  const bounds = frame.getBoundingClientRect();
+  const horizontal = 2 * (event.clientX - bounds.left) / bounds.width - 1;
+  const vertical = 2 * (event.clientY - bounds.top) / bounds.height - 1;
+  // The visible card tilts inside this stationary frame, so its hit area stays stable.
+  frame.style.setProperty("--tilt-x", `${Math.max(-1, Math.min(1, vertical)) * -MAX_TILT_DEGREES}deg`);
+  frame.style.setProperty("--tilt-y", `${Math.max(-1, Math.min(1, horizontal)) * MAX_TILT_DEGREES}deg`);
+}
+
+function resetTilt(event: PointerEvent<HTMLDivElement>) {
+  event.currentTarget.style.removeProperty("--tilt-x");
+  event.currentTarget.style.removeProperty("--tilt-y");
+}
 
 const VIEW: Record<CredentialStatus, { status: string; title: string; body: string; tone: "waiting" | "success" }> = {
   not_started: {
@@ -94,22 +112,27 @@ export function B02Card({ fixed, children }: Props) {
   const view = VIEW[residency.credentialStatus];
 
   return (
-    <section className={styles.card} aria-label="入住凭证卡">
-      <header className={styles.header}>
-        <span className={styles.tag}>入住凭证</span>
-        <span className={styles.status}>{view.status}</span>
-      </header>
+    <div className={styles.perspective} onPointerMove={updateTilt} onPointerLeave={resetTilt}>
+      <section className={styles.card} aria-label="入住凭证卡">
+        <div className={styles.intro} aria-hidden="true">
+          <span className={styles.introWordmark}>ZRent</span>
+        </div>
+        <header className={styles.header}>
+          <span className={styles.tag}>入住凭证</span>
+          <span className={styles.status}>{view.status}</span>
+        </header>
 
-      <h1 className={styles.room}>河畔公寓 · 两居室</h1>
-      <p className={styles.roomId}>房源 B02</p>
+        <h1 className={styles.room}>河畔公寓 · 两居室</h1>
+        <p className={styles.roomId}>房源 B02</p>
 
-      <div className={view.tone === "success" ? styles.success : styles.waiting} role="status">
-        <strong>{view.title}</strong>
-        <span>{view.body}</span>
-        {notice && <span>{notice}</span>}
-      </div>
+        <div className={view.tone === "success" ? styles.success : styles.waiting} role="status">
+          <strong>{view.title}</strong>
+          <span>{view.body}</span>
+          {notice && <span>{notice}</span>}
+        </div>
 
-      {children}
-    </section>
+        {children}
+      </section>
+    </div>
   );
 }

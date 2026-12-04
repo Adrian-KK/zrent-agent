@@ -8,3 +8,26 @@ body {
 .shell {
   padding: 32px 16px;
 }
+
+.shellB02 {
+  box-sizing: border-box;
+  min-height: 100svh;
+  background-image: linear-gradient(to bottom, #e8dbc6 0%, #f1e7d7 50%, #faf6ee 100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shellB02 {
+    background-size: 100% 115%;
+    animation: b02GradientDrift 12s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes b02GradientDrift {
+  from {
+    background-position: 50% 0%;
+  }
+
+  to {
+    background-position: 50% 100%;
+  }
+}

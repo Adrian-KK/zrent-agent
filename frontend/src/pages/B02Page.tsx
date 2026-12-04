@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { MOCK_RESIDENCY } from "../api/residency";
 import { B02Card } from "../components/B02Card";
-import styles from "../components/C03Card.module.css";
+import styles from "../components/B02Card.module.css";
 
 type MockKey = keyof typeof MOCK_RESIDENCY;
 
@@ -30,6 +30,7 @@ export function B02Page() {
             <button
               key={k}
               type="button"
+              aria-pressed={mock === k}
               onClick={() => {
                 window.history.replaceState(null, "", `/b02?mock=${k}`);
                 setMock(k);
