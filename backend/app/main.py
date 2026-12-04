@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.api.commitment_routes import router as commitment_router
+from app.api.commitment_routes import original_commitment_router, router as commitment_router
 from app.api.facility_access import router as access_router
 from app.api.routes import router as api_router
 from app.business.catalog import RoomCatalog
@@ -211,6 +211,7 @@ def create_app(
     app.include_router(api_router)
     app.include_router(access_router)
     app.include_router(commitment_router)
+    app.include_router(original_commitment_router)
     return app
 
 

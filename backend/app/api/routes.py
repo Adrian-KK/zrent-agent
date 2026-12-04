@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.security import SecurityScopes
 
 from app.api.deps import (
     get_service, require_facility_catalog, resolve_booking_reader, resolve_caller, resolve_property_caller,
@@ -141,13 +142,19 @@ def verify_residence_holder(
     )
 
 
+ORIGINAL_COMMITMENT_SCOPE = "original_commitment"
+
+
 def issuer_tracker(
     request: Request,
+    security_scopes: SecurityScopes,
     x_zrent_issuer_token: str | None = Header(default=None),
 ) -> ResidenceIssuanceTracker:
     tracker: ResidenceIssuanceTracker = request.app.state.residence_issuance
     secret = tracker.settings.zrent_issuer_service_token
-    if not tracker.enabled or secret is None or not x_zrent_issuer_token or not compare_digest(
+    # Original commitment signing checks its own availability after issuer authentication.
+    require_enabled_tracker = ORIGINAL_COMMITMENT_SCOPE not in security_scopes.scopes
+    if (require_enabled_tracker and not tracker.enabled) or secret is None or not x_zrent_issuer_token or not compare_digest(
         x_zrent_issuer_token.encode(), secret.get_secret_value().encode()
     ):
         raise DomainError(403, "permission_denied", "需要签发服务专用身份。")

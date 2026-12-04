@@ -168,6 +168,11 @@ class CommitmentProofResponse(StrictModel):
     proof: WalletProof
 
 
+class OriginalCommitmentProofResponse(StrictModel):
+    credentialIssueId: str
+    proof: WalletProof
+
+
 class ReplacementTransactionBody(StrictModel):
     replacementId: str
     operationId: str
