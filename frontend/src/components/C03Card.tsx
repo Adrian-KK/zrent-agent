@@ -232,7 +232,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
     setBusy("restart");
     setError(null);
     try {
-      onRestart(await createDraft(data.roomId));
+      onRestart(await createDraft(data.roomId ?? ""));
     } catch (err) {
       show(err);
     } finally {
@@ -247,17 +247,19 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
         <span className={styles.status}>{status}</span>
       </header>
 
-      <h1 className={styles.room}>{data.roomName}</h1>
-      <p className={styles.roomId}>房源 {data.roomId}</p>
+      <h1 className={styles.room}>{data.roomName ?? data.roomId ?? "房源"}</h1>
+      <p className={styles.roomId}>房源 {data.roomId ?? "-"}</p>
 
       <dl className={styles.rows}>
         <div>
           <dt>月租</dt>
-          <dd>{money(data.monthlyRent, data.currency)}</dd>
+          <dd>{money(data.monthlyRent ?? 0, data.currency ?? "USD")}</dd>
         </div>
         <div>
           <dt>月收入门槛</dt>
-          <dd className={styles.threshold}>{money(data.minimumMonthlyIncome, data.currency)} / 月</dd>
+          <dd className={styles.threshold}>
+            {money(data.minimumMonthlyIncome ?? 0, data.currency ?? "USD")} / 月
+          </dd>
         </div>
       </dl>
 
@@ -330,10 +332,21 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
       )}
 
       {view === "verified" && (
-        <div className={styles.success} role="status">
-          <strong>已通过验证</strong>
-          <span>你的月收入达到了这套房源的门槛。下一步由物业确认。</span>
-        </div>
+        <>
+          <div className={styles.success} role="status">
+            <strong>已通过验证</strong>
+            <span>你的月收入达到了这套房源的门槛。下一步可完成首月测试租金付款，再由物业确认入住。</span>
+          </div>
+          {data.roomId && (
+            <a
+              className={styles.confirm}
+              style={{ display: "block", textAlign: "center", textDecoration: "none", marginTop: 12, boxSizing: "border-box" }}
+              href={`/payment?requestId=${encodeURIComponent(request.requestId)}&roomId=${encodeURIComponent(data.roomId)}`}
+            >
+              Continue to Testnet Rent Payment →
+            </a>
+          )}
+        </>
       )}
 
       {(view === "expired" || view === "failed") && (

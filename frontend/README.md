@@ -159,3 +159,15 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/property/occupanci
 
 - 已用本地后端验证：物业确认后自动变成「待签发」；把本地测试库的签发状态手改成 `issued` 后，不刷新自动变成「已签发」，刷新后结果仍在。
 - **真签发已联调通过**（对接方用 `d39b11b` 后端测的，签发编号 `issue_99b4ceb259494db1`）：原卡先显示「待签发」，钱包确认后不刷新自动变成「已签发」，手动刷新后结果仍在。这次真签发的过程我这边没有截图，结果以对接方的实测为准。
+
+## Stage Two 页面入口（付款、普通停车、匿名住户评价）
+
+所有页面通过顶部导航串接，默认使用 `renter-demo-b02`（可通过 `VITE_ZRENT_B02_USER` 或 `VITE_ZRENT_DEV_USER` 覆盖）：
+
+| 路由 | 对应流程 | 说明 |
+| --- | --- | --- |
+| `/payment` | 首月测试租金付款（6.9 CCD） | 支持 `?paymentId=...` 与 `?requestId=...&roomId=B02`；唤起钱包 `TransferWithMemo`（CBOR memo `0x78 \|\| 0x46 \|\| memo`），轮询至 `confirmed`，支持用户取消与手动补交哈希恢复 |
+| `/parking` | 普通停车资格核验（A–E 区，默认 B 区） | 支持 `?requestId=...` 刷新恢复；走 `/api/requests`（`parking_general`）+ Consent + 钱包 `AttributeInSet` 居住证明 |
+| `/reviews` | 匿名住户评价（草稿、18 栋证明、公开列表） | 支持 `?requestId=...&draftId=...` 刷新恢复；支持改稿递增 `draftVersion`、Consent 锁定版本、18 栋 `AttributeInSet` 居住证明与匿名公开列表 |
+
+钱包适配器单元测试：`node --test frontend/tests/stage2_wallet.test.ts`（验证 CBOR memo 编码、`TransferWithMemo` 载荷与 `AttributeInRange` / `AttributeInSet` 构造；真钱包测试网转账与居住证明仍需在装有 Concordium 浏览器钱包的环境实测）。
