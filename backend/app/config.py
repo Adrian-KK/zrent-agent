@@ -26,8 +26,24 @@ class Settings(BaseSettings):
     zrent_run_timeout_seconds: int = Field(default=30, ge=1, le=120)
     zrent_property_service_token: SecretStr | None = None
     zrent_issuer_service_token: SecretStr | None = None
-    zrent_residence_registry_index: int | None = Field(default=None, ge=0, lt=2**63)
+    # Residence registry (new issuer 13234:0, replaces 13178:0 whose key is lost).
+    # The original issuance tracker and the commitment-signing replacement flow
+    # both read this; None disables Residence issuance.
+    zrent_residence_registry_index: int | None = Field(default=13234, ge=0, lt=2**63)
     zrent_residence_registry_subindex: int = Field(default=0, ge=0, lt=2**63)
+    # Commitment-proof signer (design docs/commitment-signing-design.md). The seed
+    # is loaded only into memory, never logged or stored by the backend; the real
+    # issuer key lives in the deployed backend's secure environment (env var or
+    # seed file) and is set by the operator, never committed. The expected public
+    # key defaults to the 13234 issuer key (public, on-chain) so a mismatched
+    # seed is refused at startup instead of signing proofs the wallet rejects.
+    zrent_commitment_signer_seed_hex: SecretStr | None = None
+    zrent_commitment_signer_seed_file: Path | None = Field(default=None, repr=False)
+    zrent_commitment_issuer_public_key: str | None = Field(
+        default="e4b887bdd030a88e24ed26dc8683052b3fcd48dca5e0f177fe6f0bcaf957f58f",
+        pattern=r"^[0-9a-fA-F]{64}$",
+    )
+    zrent_commitment_signer_enabled: bool = True
     zrent_concordium_verifier_url: str = "https://web3id-verifier.testnet.concordium.com/v0/verify"
     zrent_concordium_network: str = "testnet"
     zrent_income_registry_index: int = Field(default=13117, ge=0)

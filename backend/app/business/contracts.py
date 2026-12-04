@@ -138,6 +138,57 @@ class ErrorEnvelope(BaseModel):
     error: ErrorDetail
 
 
+# Residence commitment-proof / replacement DTOs (issuer-only endpoints).
+# Moved here from app/api/commitment_routes.py (design §5 follow-up #5) so the
+# canonical DTOs live in one place. The endpoints stay in commitment_routes.py.
+# Honesty note (design D2): there is no Schnorr opening proof yet, so the
+# signing endpoint signs a caller-provided commitment point; operator auth
+# covers WHO may request a signature, not whether the signed value is correct.
+# The building value must come from the backend claim task, and the endpoint
+# only accepts the fixed tag "buildingId" and the configured Residence
+# registry — never arbitrary message bytes or a caller-chosen registry.
+TrackingStatus = Literal["awaiting_registration", "pending", "issued", "rejected", "expired"]
+
+
+class CommitmentProofBody(StrictModel):
+    operationId: str
+    holderDid: str
+    commitmentHex: str
+
+
+class WalletProof(StrictModel):
+    proofPurpose: Literal["assertionMethod"]
+    proofValue: str
+    type: Literal["Ed25519Signature2020"]
+    verificationMethod: str
+
+
+class CommitmentProofResponse(StrictModel):
+    replacementId: str
+    proof: WalletProof
+
+
+class ReplacementTransactionBody(StrictModel):
+    replacementId: str
+    operationId: str
+    transactionHash: str
+    credentialPublicKey: str
+
+
+class ReplacementTransactionResponse(StrictModel):
+    credentialIssueId: str
+    replacementId: str
+    trackingStatus: TrackingStatus
+
+
+class ReplacementStatusResponse(StrictModel):
+    replacementId: str
+    trackingStatus: TrackingStatus
+    transactionHash: str | None = None
+    validUntil: str | None = None
+    credentialStatus: str | None = None
+
+
 class IncomeTarget(StrictModel):
     roomId: str = Field(..., min_length=1, max_length=32)
 

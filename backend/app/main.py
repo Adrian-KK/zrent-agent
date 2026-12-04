@@ -3,6 +3,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
+import logging
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -10,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from app.api.commitment_routes import router as commitment_router
 from app.api.facility_access import router as access_router
 from app.api.routes import router as api_router
 from app.business.catalog import RoomCatalog
@@ -20,6 +22,7 @@ from app.business.facility_time import utc_text
 from app.business.service import DomainError, ZRentService
 from app.config import Settings
 from app.db.database import Database
+from app.issuer.sign_commitments import load_signer
 from app.issuer.track_residence import ResidenceIssuanceTracker
 from app.payments.service import PaymentService
 from app.runtime.conversation import ConversationRuntime
@@ -66,6 +69,25 @@ def create_app(
     issuance = ResidenceIssuanceTracker(db, catalog, cfg)
     payments = PaymentService(service)
     access = FacilityAccess(service)
+    # Commitment-proof signer for Residence replacement issuance (registry 13234).
+    # Loaded from Settings; a misconfigured seed disables signing (endpoints
+    # return 503 commitment_signer_unavailable) instead of taking the backend
+    # down, and a warning is logged so the operator can fix the config.
+    # No seed value is ever logged.
+    commitment_signer = None
+    if cfg.zrent_commitment_signer_enabled:
+        try:
+            seed_hex = (
+                cfg.zrent_commitment_signer_seed_hex.get_secret_value()
+                if cfg.zrent_commitment_signer_seed_hex is not None else None
+            )
+            commitment_signer = load_signer(
+                seed_hex, cfg.zrent_commitment_signer_seed_file,
+                cfg.zrent_commitment_issuer_public_key,
+            )
+        except ValueError as exc:
+            logging.getLogger(__name__).warning("Commitment signer disabled: %s", exc)
+            commitment_signer = None
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -89,6 +111,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.residence_issuance = issuance
+    app.state.commitment_signer = commitment_signer
     app.state.payments = payments
     app.add_middleware(
         CORSMiddleware,
@@ -187,6 +210,7 @@ def create_app(
 
     app.include_router(api_router)
     app.include_router(access_router)
+    app.include_router(commitment_router)
     return app
 
 

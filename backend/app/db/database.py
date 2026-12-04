@@ -153,6 +153,26 @@ CREATE TABLE IF NOT EXISTS credential_issuance_dispatches (
     FOREIGN KEY(issue_id) REFERENCES credential_issues(issue_id)
 );
 
+CREATE TABLE IF NOT EXISTS credential_issuance_replacements (
+    replacement_id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL REFERENCES credential_issues(issue_id),
+    operation_id TEXT NOT NULL UNIQUE,
+    holder_key_hash TEXT NOT NULL,
+    commitment_digest TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('awaiting_registration', 'pending', 'issued', 'rejected', 'expired')),
+    transaction_hash TEXT UNIQUE,
+    valid_until TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- At most one in-flight replacement and one issued replacement per original issue.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_inflight_credential_replacement
+    ON credential_issuance_replacements(issue_id) WHERE status IN ('awaiting_registration', 'pending');
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_issued_credential_replacement
+    ON credential_issuance_replacements(issue_id) WHERE status = 'issued';
+
 CREATE TABLE IF NOT EXISTS consents (
     consent_id TEXT PRIMARY KEY,
     request_id TEXT NOT NULL UNIQUE,

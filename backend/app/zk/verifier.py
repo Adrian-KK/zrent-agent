@@ -6,7 +6,10 @@ from typing import Any, Protocol
 import httpx
 
 
-RESIDENCE_REGISTRY_INDEX = 13130
+# Current Residence registry (13234:0, new issuer replacing 13178:0). Kept for
+# reference; the live registry index comes from Settings
+# (zrent_residence_registry_index). Previously 13130, then 13178 (key lost).
+RESIDENCE_REGISTRY_INDEX = 13234
 RESIDENCE_CREDENTIAL_TYPE = "Residence"
 INCOME_CREDENTIAL_TYPE = "SimulatedMonthlyIncome"
 INCOME_UPPER_BOUND = 1_000_000
