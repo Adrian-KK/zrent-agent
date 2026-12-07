@@ -387,7 +387,12 @@ export function AgentPage({ active, detail, requestRevision }: {
                   </div>
                 )}
                 {turn.error && <p className={styles.feedback} role="alert">{turn.error}</p>}
-                {busy?.key === turn.key && <p className={styles.feedback}>正在等待 Agent 回复…</p>}
+                {busy?.key === turn.key && (
+                  <p className={styles.agentWaiting} role="status">
+                    <span className={styles.workingDots} aria-hidden="true"><i /><i /><i /></span>
+                    正在等待 Agent 回复…
+                  </p>
+                )}
               </div>
             ))}
           </div>

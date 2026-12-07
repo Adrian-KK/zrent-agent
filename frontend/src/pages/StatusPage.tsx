@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ApiError, listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
 import { getResidency, type CredentialStatus } from "../api/residency";
 import { DEMO_B02_LEASE_ID, listPayments, type PaymentStatus } from "../api/payments";
@@ -14,6 +14,16 @@ const residencyLabel: Record<CredentialStatus, string> = {
 const paymentLabel: Record<PaymentStatus, string> = {
   pending: "付款待确认", confirmed: "付款已确认", failed: "付款核验失败", cancelled: "付款已取消",
 };
+
+// Warm pointer light adapted from LeiBox Interactive Gradient Cards.
+function moveCardLight(event: PointerEvent<HTMLElement>) {
+  if (event.pointerType === "touch") return;
+  const card = event.target instanceof Element ? event.target.closest("a") : null;
+  if (!card) return;
+  const bounds = card.getBoundingClientRect();
+  card.style.setProperty("--light-x", `${event.clientX - bounds.left}px`);
+  card.style.setProperty("--light-y", `${event.clientY - bounds.top}px`);
+}
 
 export function StatusPage({ detail }: { detail?: ReactNode }) {
   const [requests, setRequests] = useState<RequestSummary[]>([]);
@@ -86,7 +96,7 @@ export function StatusPage({ detail }: { detail?: ReactNode }) {
       </header>
       {detail ?? (
         <div className={styles.overview}>
-          <section className={styles.accountOverview} aria-label="付款与入住进展">
+          <section className={styles.accountOverview} aria-label="付款与入住进展" onPointerMove={moveCardLight}>
             <a href="/status?view=payment">
               <span className={styles.summaryLabel}>租金付款</span>
               <strong>{payment}</strong>
