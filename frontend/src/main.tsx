@@ -68,20 +68,27 @@ function App() {
     if (previousRoute.current === route) return;
     const [previousPath, previousQuery] = previousRoute.current.split("?");
     previousRoute.current = route;
+    const selector = threadDetail ? "[data-detail-heading]" :
+      showStatus ? "[data-status-heading]" : "[data-workspace-heading]";
+    const heading = main.current?.querySelector<HTMLElement>(selector);
+    if (main.current && (previousPath !== pathname || showStatus)) main.current.scrollTop = 0;
     if (pathname === "/" && isThreadDetail(previousPath, previousQuery ?? "")) {
       const trigger = openFrom.current;
       openFrom.current = null;
       if (trigger?.isConnected && trigger.getClientRects().length) {
+        trigger.scrollIntoView({ block: "nearest" });
         trigger.focus({ preventScroll: true });
         return;
       }
     }
-    if (!threadDetail || window.matchMedia("(max-width: 720px)").matches) {
-      if (previousPath !== pathname) window.scrollTo(0, 0);
-    }
-    const selector = threadDetail ? "[data-detail-heading]" :
-      showStatus ? "[data-status-heading]" : "[data-workspace-heading]";
-    main.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+    heading?.focus({ preventScroll: true });
+    if (threadDetail || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const view = heading?.closest<HTMLElement>("." + styles.workspace);
+    const transition = view?.animate([{ opacity: 0.5 }, { opacity: 1 }], {
+      duration: 180,
+      easing: "cubic-bezier(.2, .75, .2, 1)",
+    });
+    return () => transition?.cancel();
   }, [pathname, route, showStatus, threadDetail]);
 
   useEffect(() => {
@@ -109,17 +116,21 @@ function App() {
       <header className={styles.masthead}>
         <div className={styles.mastheadInner}>
           <a href="/" className={styles.brand} aria-label="ZRent 租务助理">ZRent</a>
-          <nav className={styles.nav} aria-label="租务导航">
-            <a href="/" aria-current={!showStatus ? "page" : undefined}>对话</a>
-            <a href="/status" aria-current={showStatus ? "page" : undefined}>办理情况</a>
-          </nav>
           <span className={styles.network}>Concordium 测试网</span>
         </div>
       </header>
-      <main ref={main} className={styles.main}>
-        <AgentPage active={!showStatus} detail={detail} requestRevision={requestRevision} />
-        {showStatus && <StatusPage detail={statusDetail} />}
-      </main>
+      <div className={styles.layout}>
+        <aside className={styles.sidebar}>
+          <nav className={styles.sidebarNav} aria-label="租务导航">
+            <a href="/" aria-current={!showStatus ? "page" : undefined}>对话</a>
+            <a href="/status" aria-current={showStatus ? "page" : undefined}>办理情况</a>
+          </nav>
+        </aside>
+        <main ref={main} className={styles.main}>
+          <AgentPage active={!showStatus} detail={detail} requestRevision={requestRevision} />
+          {showStatus && <StatusPage detail={statusDetail} />}
+        </main>
+      </div>
     </div>
   );
 }
