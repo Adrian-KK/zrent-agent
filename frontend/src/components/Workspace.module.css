@@ -38,16 +38,35 @@
   box-sizing: border-box;
 }
 .sidebar { min-width: 0; }
-.sidebarNav { display: grid; gap: 8px; }
+/* Shared capsule and sliding label inspired by LeiBox Fluid Tooltip. */
+.sidebarNav {
+  --nav-row: 44px;
+  --nav-gap: 8px;
+  --nav-step: calc(var(--nav-row) + var(--nav-gap));
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-auto-rows: var(--nav-row);
+  gap: var(--nav-gap);
+}
+.sidebarNav::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: var(--nav-row);
+  border-radius: 24px;
+  background: var(--action);
+  transform: translateY(0);
+  transition: transform var(--duration) var(--ease-out);
+}
+.sidebarNav[data-status="true"]::before { transform: translateY(var(--nav-step)); }
 .sidebarNav a {
   display: flex;
   align-items: center;
-  box-sizing: border-box;
-  min-height: 44px;
-  padding: 8px 12px;
+  padding: 6px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: 24px;
   color: var(--ink);
   font-size: .875rem;
   font-weight: 600;
@@ -58,8 +77,53 @@
 .sidebarNav a:hover { background: var(--soft); border-color: var(--accent); }
 .sidebarNav a[aria-current="page"] {
   border-color: var(--action);
-  background: var(--action);
+  background: transparent;
   color: var(--gold);
+}
+.sidebarHint {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  inset: 5px auto auto calc(100% + 9px);
+  width: 8em;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--surface);
+  font-size: .75rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-5px) scale(.94);
+  transform-origin: left center;
+  transition: opacity var(--duration) var(--ease-out), width var(--duration) var(--ease-out),
+    transform var(--duration) var(--ease-out);
+}
+.sidebarHint span {
+  display: grid;
+  height: 34px;
+  place-items: center;
+  transition: transform var(--duration) var(--ease-out);
+}
+@media (min-width: 861px) {
+  .sidebarHint { display: block; }
+  .sidebarNav:has(a:focus-visible) .sidebarHint { opacity: 1; transform: none; }
+  .sidebarNav:has(a:nth-child(2):focus-visible) .sidebarHint {
+    width: 12em;
+    transform: translateY(var(--nav-step));
+  }
+  .sidebarNav:has(a:nth-child(2):focus-visible) .sidebarHint span { transform: translateY(-100%); }
+}
+@media (min-width: 861px) and (hover: hover) {
+  .sidebarNav:has(a:first-child:hover) .sidebarHint { width: 8em; opacity: 1; transform: none; }
+  .sidebarNav:has(a:first-child:hover) .sidebarHint span { transform: none; }
+  .sidebarNav:has(a:nth-child(2):hover) .sidebarHint {
+    width: 12em;
+    opacity: 1;
+    transform: translateY(var(--nav-step));
+  }
+  .sidebarNav:has(a:nth-child(2):hover) .sidebarHint span { transform: translateY(-100%); }
 }
 .main {
   min-width: 0;
@@ -383,4 +447,50 @@
   .overview { gap: 24px; }
   .accountOverview, .residentServices nav { grid-template-columns: minmax(0, 1fr); }
   .accountOverview a + a { border-inline-start: 0; border-top: 1px solid var(--line-strong); }
+}
+
+/* Soft card light inspired by LeiBox Interactive Gradient Cards. */
+.accountOverview a { position: relative; isolation: isolate; }
+.accountOverview a::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at var(--light-x, 50%) var(--light-y, 50%),
+    color-mix(in srgb, var(--gold) 48%, transparent), transparent 190px);
+  opacity: 0;
+  transition: opacity var(--duration) var(--ease-out);
+}
+.accountOverview a:focus-visible::before { opacity: 1; }
+@media (hover: hover) { .accountOverview a:hover::before { opacity: 1; } }
+.summaryAction { justify-self: start; }
+
+/* Three-dot waiting feedback inspired by LeiBox Dot Working Indicator. */
+.agentWaiting {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-block: 10px;
+  color: var(--muted);
+  font-size: .85rem;
+}
+.workingDots {
+  display: inline-flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--accent);
+}
+.workingDots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .workingDots i { animation: working-pulse 1.2s ease-in-out infinite alternate; }
+  .workingDots i:nth-child(2) { animation-delay: 150ms; }
+  .workingDots i:nth-child(3) { animation-delay: 300ms; }
+}
+@keyframes working-pulse {
+  0%, 30% { opacity: .45; }
+  75%, 100% { opacity: 1; transform: translateY(-2px); }
 }
