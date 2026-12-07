@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
   S2_USER_ID,
@@ -17,13 +17,15 @@ import {
 } from "../api/requests";
 import { requestWalletProof } from "../wallet/concordium";
 import styles from "../components/StageTwo.module.css";
+import workspace from "../components/Workspace.module.css";
+import { recordTime, statusLabel } from "../components/RequestRecord";
 
-const ZONES: { id: ZoneId; label: string; buildings: string }[] = [
-  { id: "A", label: "Zone A", buildings: "A01 – A04" },
-  { id: "B", label: "Zone B", buildings: "B01 – B04 (Demo B02)" },
-  { id: "C", label: "Zone C", buildings: "C01 – C04" },
-  { id: "D", label: "Zone D", buildings: "D01 – D04" },
-  { id: "E", label: "Zone E", buildings: "E01 – E02" },
+const ZONES: { id: ZoneId; buildings: string }[] = [
+  { id: "A", buildings: "A01 – A04" },
+  { id: "B", buildings: "B01 – B04" },
+  { id: "C", buildings: "C01 – C04" },
+  { id: "D", buildings: "D01 – D04" },
+  { id: "E", buildings: "E01 – E02" },
 ];
 
 function consentKey(requestId: string, version: number): string {
@@ -70,6 +72,8 @@ export function ParkingPage() {
   const [request, setRequest] = useState<ZRentRequest | null>(null);
   const [proof, setProof] = useState<ProofRequest | null>(null);
   const [recent, setRecent] = useState<RequestSummary[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
+  const historySequence = useRef(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
@@ -79,11 +83,15 @@ export function ParkingPage() {
   }, []);
 
   async function refreshHistory() {
+    const sequence = ++historySequence.current;
+    setHistoryStatus("loading");
     try {
       const res = await listRequests(["parking_general"], 5, S2_USER_ID);
+      if (sequence !== historySequence.current) return;
       setRecent(res.items);
+      setHistoryStatus("ready");
     } catch {
-      /* non-fatal */
+      if (sequence === historySequence.current) setHistoryStatus("error");
     }
   }
 
@@ -268,20 +276,16 @@ export function ParkingPage() {
   }
 
   return (
-    <div className={styles.page}>
-      <section className={styles.card} aria-label="General Parking Eligibility">
-        <header className={styles.header}>
-          <span className={styles.tag}>General Parking · ZK Set Proof</span>
-          <span className={styles.status}>Renter: {S2_USER_ID}</span>
+    <div className={workspace.parkingLayout} data-request-open={!!request}>
+      <section className={workspace.parkingForm} aria-labelledby="parking-title">
+        <header className={workspace.serviceIntro}>
+          <div>
+            <h2 id="parking-title">居民停车</h2>
+            <p>选择停车区域，使用居住凭证核验资格。物业需先确认入住并签发凭证。</p>
+          </div>
         </header>
 
-        <h1 className={styles.title}>Resident Zone Parking Eligibility</h1>
-        <p className={styles.subtitle}>
-          Prove your Residence credential belongs to the selected parking zone without disclosing your exact unit or
-          personal identity. Requires a confirmed occupancy and an issued Residence credential.
-        </p>
-
-        <div className={styles.zoneGrid} role="radiogroup" aria-label="Select parking zone">
+        <div className={styles.zoneGrid} role="group" aria-label="选择停车区域">
           {ZONES.map((z) => {
             const active = selectedZone === z.id;
             return (
@@ -293,7 +297,8 @@ export function ParkingPage() {
                 disabled={busy !== null}
                 aria-pressed={active}
               >
-                <strong>{z.label}</strong>
+                <strong>{z.id} 区</strong>
+                {active && <span className={workspace.zoneSelected}>已选</span>}
                 <span>{z.buildings}</span>
               </button>
             );
@@ -308,10 +313,10 @@ export function ParkingPage() {
             disabled={busy !== null}
           >
             {busy === "create"
-              ? "Creating request…"
+              ? "正在创建申请…"
               : request
-                ? `Start New Zone ${selectedZone} Request`
-                : `Check Zone ${selectedZone} Eligibility`}
+                ? `发起新的 ${selectedZone} 区申请`
+                : `核验 ${selectedZone} 区停车资格`}
           </button>
         </div>
 
@@ -479,36 +484,33 @@ export function ParkingPage() {
         </section>
       )}
 
-      {recent.length > 0 && (
-        <section className={styles.card} aria-label="Recent Parking Requests">
-          <header className={styles.header}>
-            <span className={styles.tag}>Recent Parking Requests</span>
-            <button type="button" className={styles.secondary} onClick={refreshHistory}>
-              Refresh
-            </button>
-          </header>
-          <div className={styles.historyList}>
-            {recent.map((item) => (
-              <div key={item.requestId} className={styles.historyRow}>
-                <div>
-                  <strong>{item.summary}</strong>
-                  <div className={styles.meta} style={{ marginTop: 2 }}>
-                    {item.requestId} · {item.businessStatus} ({item.proofStatus})
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className={styles.secondary}
-                  onClick={() => handleLoadExisting(item.requestId)}
-                  disabled={busy !== null}
-                >
-                  Open
-                </button>
+      <section className={workspace.parkingHistory} aria-labelledby="parking-history-title">
+        <header className={workspace.asideHeader}>
+          <h3 id="parking-history-title">停车申请记录</h3>
+          <button type="button" className={workspace.textAction} disabled={historyStatus === "loading"} onClick={refreshHistory}>刷新</button>
+        </header>
+        {historyStatus === "error" && <p className={workspace.feedback} role="alert">暂时无法读取停车申请记录。</p>}
+        {recent.length === 0 && historyStatus !== "error" && (
+          <p className={workspace.feedback} role="status">
+            {historyStatus === "loading" ? "正在加载停车申请…" : "暂无停车申请记录。"}
+          </p>
+        )}
+        <ul>
+          {recent.map((item) => (
+            <li key={item.requestId}>
+              <div className={workspace.parkingRecord}>
+                <span className={workspace.parkingState} data-complete={item.proofStatus === "verified"}>
+                  {statusLabel(item)}
+                </span>
+                <strong>{item.summary || "居民停车资格核验"}</strong>
+                <time dateTime={item.updatedAt}>{recordTime(item.updatedAt)}</time>
               </div>
-            ))}
-          </div>
-        </section>
-      )}
+              <button type="button" className={workspace.textAction} onClick={() => handleLoadExisting(item.requestId)}
+                disabled={busy !== null}>查看 <span aria-hidden="true">→</span></button>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

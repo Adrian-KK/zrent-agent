@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { API_BASE, ApiError, DEV_USER_ID, getRequest, listRequests, S2_USER_ID, type RequestSummary, type ZRentRequest } from "../api/requests";
+import { RequestRecord } from "../components/RequestRecord";
 import { C03Card } from "../components/C03Card";
 import styles from "../components/Workspace.module.css";
 
@@ -24,17 +25,18 @@ function PrecheckIndex() {
     return () => controller.abort();
   }, []);
   return (
-    <section aria-label="收入预检申请">
-      <header className={styles.asideHeader}><h1>收入预检</h1><a className={styles.textAction} href="/">在对话中发起</a></header>
+    <section className={styles.precheckIndex} aria-labelledby="precheck-title">
+      <header className={styles.serviceIntro}>
+        <div>
+          <h2 id="precheck-title">收入预检</h2>
+          <p>查看现有申请，或在对话中发起新的收入预检。</p>
+        </div>
+        <a className={styles.servicePrimary} href="/">在对话中发起 <span aria-hidden="true">→</span></a>
+      </header>
       {error && <p role="alert">{error}</p>}
       {!error && !items && <p role="status">正在加载申请…</p>}
       {items?.length === 0 && <p>暂无收入预检申请。</p>}
-      {items?.map((item) => (
-        <article className={styles.request} key={item.requestId}>
-          <p>{item.summary || item.requestId}</p>
-          <a href={"/status?view=precheck&requestId=" + encodeURIComponent(item.requestId)}>查看申请</a>
-        </article>
-      ))}
+      {items?.map((item) => <RequestRecord key={item.requestId} item={item} />)}
     </section>
   );
 }
