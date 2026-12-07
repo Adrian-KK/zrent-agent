@@ -29,6 +29,10 @@ function isThreadDetail(pathname: string, search: string) {
 
 function App() {
   const [route, setRoute] = useState(locationKey);
+  const [historyHost, setHistoryHost] = useState<HTMLElement | null>(null);
+  const [historyPreference, setHistoryPreference] = useState<boolean>();
+  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 760px)").matches);
+  const historyOpen = historyPreference ?? !narrow;
   const [requestRevision, setRequestRevision] = useState(0);
   const [pathname, query] = route.split("?");
   const view = new URLSearchParams(query).get("view");
@@ -39,6 +43,24 @@ function App() {
   const previousRoute = useRef(route);
   const openFrom = useRef<HTMLAnchorElement | null>(null);
   const main = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    const update = () => {
+      setNarrow(media.matches);
+      setHistoryPreference(undefined);
+    };
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  function openChat() {
+    if (locationKey() !== "/") {
+      history.pushState(null, "", "/");
+      setRoute("/");
+    }
+    if (narrow) setHistoryPreference(false);
+  }
 
   useEffect(() => {
     function sync() { setRoute(locationKey()); }
@@ -84,7 +106,7 @@ function App() {
     heading?.focus({ preventScroll: true });
     if (threadDetail || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const view = heading?.closest<HTMLElement>("." + styles.workspace);
-    const transition = view?.animate([{ opacity: 0.5 }, { opacity: 1 }], {
+    const transition = view?.animate([{ opacity: 0.62, transform: "translateY(5px)" }, { opacity: 1, transform: "translateY(0)" }], {
       duration: 180,
       easing: "cubic-bezier(.2, .75, .2, 1)",
     });
@@ -119,20 +141,34 @@ function App() {
           <span className={styles.network}>Concordium 测试网</span>
         </div>
       </header>
-      <div className={styles.layout}>
+      <div className={styles.layout} data-history-open={historyOpen}>
         <aside className={styles.sidebar}>
           <nav className={styles.sidebarNav} aria-label="租务导航" data-status={showStatus}>
-            <a href="/" aria-current={!showStatus ? "page" : undefined}>对话</a>
-            <a href="/status" aria-current={showStatus ? "page" : undefined}>办理情况</a>
+            <a href="/" aria-current={!showStatus ? "page" : undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9 10h6m-6 4h4"/></svg>
+              对话
+            </a>
+            <a href="/status" aria-current={showStatus ? "page" : undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a1 1 0 0 0-1 1v14h14V6a1 1 0 0 0-1-1h-2M9 3h6v4H9z"/><path d="m9 13 2 2 4-4"/></svg>
+              办理情况
+            </a>
             {/* The shared capsule follows the pointed or focused link, inspired by LeiBox Fluid Tooltip. */}
             <span className={styles.sidebarHint} aria-hidden="true">
               <span>继续租务对话</span>
               <span>查看申请与租住进展</span>
             </span>
           </nav>
+          <button type="button" className={styles.historyToggle} aria-expanded={historyOpen}
+            aria-controls="workspace-history" onClick={() => setHistoryPreference(!historyOpen)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/></svg>
+            历史
+          </button>
         </aside>
+        <aside className={styles.historyPanel} id="workspace-history" aria-label="对话侧栏"
+          hidden={!historyOpen} ref={setHistoryHost} />
         <main ref={main} className={styles.main}>
-          <AgentPage active={!showStatus} detail={detail} requestRevision={requestRevision} />
+          <AgentPage active={!showStatus} detail={detail} requestRevision={requestRevision}
+            historyHost={historyHost} onOpenChat={openChat} />
           {showStatus && <StatusPage detail={statusDetail} />}
         </main>
       </div>
