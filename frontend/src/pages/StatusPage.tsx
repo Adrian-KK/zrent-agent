@@ -85,33 +85,38 @@ export function StatusPage({ detail }: { detail?: ReactNode }) {
           : <button type="button" className={styles.secondary} onClick={() => setRefresh((count) => count + 1)} disabled={loading}>刷新</button>}
       </header>
       {detail ?? (
-        <div className={styles.columns}>
-          <section className={styles.statusRecords} aria-labelledby="request-history-title">
+        <div className={styles.overview}>
+          <section className={styles.accountOverview} aria-label="付款与入住进展">
+            <a href="/status?view=payment">
+              <span className={styles.summaryLabel}>租金付款</span>
+              <strong>{payment}</strong>
+              <span className={styles.summaryAction}>查看账单 →</span>
+            </a>
+            <a href="/status?view=residency">
+              <span className={styles.summaryLabel}>入住凭证</span>
+              <strong>{residency}</strong>
+              <span className={styles.summaryAction}>查看凭证 →</span>
+            </a>
+          </section>
+          <section className={styles.ledger} aria-labelledby="request-history-title">
             <header className={styles.asideHeader}><h2 id="request-history-title">申请历史</h2></header>
             {error && <p className={styles.feedback} role="alert">暂时无法读取申请历史。{" "}
               <button type="button" className={styles.textAction} onClick={() => setRefresh((count) => count + 1)}>重试</button>
             </p>}
             {!requests.length && !error && <p className={styles.feedback} role="status">
-              {loading ? "正在读取申请…" : "暂无申请。"}
+              {loading ? "正在读取申请…" : "还没有申请记录。"}
             </p>}
             {requests.map((item) => <RequestRecord key={item.requestId} item={item} />)}
+            {!loading && !error && !requests.length && <a href="/" className={styles.textAction}>前往对话发起申请 →</a>}
             {cursor && <button type="button" className={styles.textAction} onClick={() => void more()} disabled={loading}>更早的申请</button>}
           </section>
-          <aside className={styles.context} aria-labelledby="manage-title">
-            <header className={styles.asideHeader}><h2 id="manage-title">租住服务</h2></header>
-            <nav aria-label="租住服务">
-              <a href="/status?view=payment" className={styles.request}>
-                <span className={styles.requestBody}>租金付款<span className={styles.requestStatus}>{payment}</span></span>
-                <span className={styles.requestAction}>查看账单</span>
-              </a>
-              <a href="/status?view=residency" className={styles.request}>
-                <span className={styles.requestBody}>入住凭证<span className={styles.requestStatus}>{residency}</span></span>
-                <span className={styles.requestAction}>查看凭证</span>
-              </a>
-              <a href="/status?view=parking" className={styles.request}><span>居民停车</span><span className={styles.requestAction}>办理</span></a>
-              <a href="/status?view=reviews" className={styles.request}><span>匿名评价</span><span className={styles.requestAction}>查看</span></a>
+          <section aria-labelledby="manage-title" className={styles.residentServices}>
+            <h2 id="manage-title">住户服务</h2>
+            <nav aria-labelledby="manage-title">
+              <a href="/status?view=parking">居民停车<span>办理停车资格 →</span></a>
+              <a href="/status?view=reviews">匿名评价<span>查看住户评价 →</span></a>
             </nav>
-          </aside>
+          </section>
         </div>
       )}
     </section>
