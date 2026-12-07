@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
 import { API_BASE, ApiError } from "../api/requests";
 import { getResidency, type CredentialStatus, type Residency } from "../api/residency";
-import styles from "./C03Card.module.css";
 import workspace from "./Workspace.module.css";
 
 const POLL_MS = 3000;
+const MILESTONES = ["物业确认入住", "签发居住凭证", "凭证可在钱包查看"];
+const ACTIVE_MILESTONE: Record<CredentialStatus, number> = {
+  not_started: 0,
+  pending_issuance: 1,
+  issued: 2,
+};
 
 const VIEW: Record<CredentialStatus, { status: string; title: string; body: string; tone: "waiting" | "success" }> = {
   not_started: {
@@ -93,21 +98,32 @@ export function B02Card({ fixed, children }: Props) {
   }
 
   const view = VIEW[residency.credentialStatus];
+  const activeMilestone = ACTIVE_MILESTONE[residency.credentialStatus];
 
   return (
-    <section className={styles.card} aria-label="入住凭证卡">
-      <header className={styles.header}>
-        <span className={styles.tag}>入住凭证</span>
-        <span className={styles.status}>{view.status}</span>
+    <section className={workspace.residencyCard} aria-labelledby="residency-title" aria-label="入住凭证卡">
+      <header className={workspace.residencyHero}>
+        <div>
+          <p className={workspace.residencyLabel}>入住凭证 · 房源 B02</p>
+          <h2 id="residency-title">河畔公寓 · 两居室</h2>
+        </div>
+        <span className={workspace.credentialBadge} data-issued={view.tone === "success"}>{view.status}</span>
       </header>
 
-      <h1 className={styles.room}>河畔公寓 · 两居室</h1>
-      <p className={styles.roomId}>房源 B02</p>
+      <ol className={workspace.residencySteps} aria-label="凭证办理步骤">
+        {MILESTONES.map((milestone, index) => (
+          <li key={milestone} aria-current={index === activeMilestone ? "step" : undefined}
+            data-complete={index < activeMilestone}>
+            <span aria-hidden="true">{index < activeMilestone ? "✓" : index + 1}</span>
+            {milestone}
+          </li>
+        ))}
+      </ol>
 
-      <div className={view.tone === "success" ? styles.success : styles.waiting} role="status">
+      <div className={workspace.residencyStatus} role="status">
         <strong>{view.title}</strong>
-        <span>{view.body}</span>
-        {notice && <span>{notice}</span>}
+        <p>{view.body}</p>
+        {notice && <p>{notice}</p>}
       </div>
 
       {!fixed && residency.credentialStatus === "issued" && (

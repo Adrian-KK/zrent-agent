@@ -544,3 +544,118 @@
 @media (prefers-reduced-motion: reduce) {
   .composerActions .primary::before { transition: none; }
 }
+
+.serviceIntro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  margin-bottom: 24px;
+}
+.serviceIntro h2, .residencyHero h2 {
+  margin: 0;
+  font-size: clamp(1.2rem, 2vw, 1.65rem);
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+.serviceIntro p { margin: 8px 0 0; color: var(--muted); line-height: 1.6; }
+.servicePrimary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding-inline: 14px;
+  border-radius: var(--radius);
+  background: var(--action);
+  color: var(--gold);
+  font-size: .875rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.servicePrimary:hover { background: var(--action-hover); }
+.precheckIndex .request { margin: 0; padding: 14px 4px; border-width: 0 0 1px; border-radius: 0; }
+
+.residencyCard {
+  display: grid;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--paper);
+}
+.residencyHero {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  padding: clamp(22px, 4vw, 52px);
+  background: var(--action);
+  color: var(--surface);
+}
+.residencyLabel { margin: 0 0 10px; color: var(--gold); font-size: .875rem; font-weight: 600; }
+.credentialBadge { padding: 6px 12px; border: 1px solid #92754e; border-radius: 999px; color: var(--gold); font-size: .8125rem; }
+.credentialBadge[data-issued="true"] { background: #e8efe8; color: var(--success); border-color: transparent; }
+.residencySteps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 22px clamp(18px, 4vw, 52px);
+  list-style: none;
+  border-bottom: 1px solid var(--line);
+}
+.residencySteps li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .875rem; }
+.residencySteps li span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: .75rem;
+}
+.residencySteps li[aria-current="step"] { color: var(--ink); font-weight: 650; }
+.residencySteps li[aria-current="step"] span { background: var(--action); color: var(--gold); border-color: var(--action); }
+.residencySteps li[data-complete="true"] span { color: var(--success); background: #e8efe8; }
+.residencyStatus { padding: 24px clamp(18px, 4vw, 52px); line-height: 1.55; }
+.residencyStatus p { margin: 5px 0 0; color: var(--muted); }
+.residencyCard .serviceLinks { margin: 0; padding: 0 clamp(18px, 4vw, 52px) 24px; }
+
+.parkingLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(250px, 1fr);
+  gap: clamp(20px, 3vw, 38px);
+  align-items: start;
+}
+.parkingLayout[data-request-open="true"] { grid-template-columns: minmax(0, 1fr); }
+.parkingForm {
+  min-width: 0;
+  padding: clamp(16px, 2.6vw, 30px);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.parkingForm button[aria-pressed] { position: relative; min-height: 64px; background: var(--surface); }
+.parkingForm button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--soft); }
+.parkingForm .zoneSelected { position: absolute; inset: 8px 8px auto auto; color: var(--accent); font-weight: 650; }
+.parkingHistory { min-width: 0; padding: 12px 0; }
+.parkingHistory h3 { margin: 0; font-size: 1.05rem; }
+.parkingHistory ul { margin: 0; padding: 0; list-style: none; }
+.parkingHistory li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.parkingHistory li button { flex: none; }
+.parkingRecord { display: grid; justify-items: start; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.parkingRecord strong { font-size: .875rem; }
+.parkingRecord time { color: var(--muted); font-size: .75rem; }
+.parkingState { padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--accent); font-size: .75rem; }
+.parkingState[data-complete="true"] { background: #e8efe8; color: var(--success); }
+
+@media (max-width: 1050px) {
+  .parkingLayout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 580px) {
+  .residencySteps { grid-template-columns: minmax(0, 1fr); }
+}
