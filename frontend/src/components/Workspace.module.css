@@ -334,3 +334,53 @@
   .historyShortcut { display: inline-flex; }
   .workspace[data-detail="true"] .headerActions { display: none; }
 }
+
+.overview { display: grid; gap: 32px; padding-block: 24px 8px; }
+.accountOverview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: linear-gradient(115deg, var(--soft), var(--paper) 72%);
+}
+.accountOverview a {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: clamp(16px, 2.6vw, 28px);
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: inherit;
+}
+.accountOverview a + a { border-inline-start: 1px solid var(--line-strong); }
+.summaryLabel { font-size: .85rem; color: var(--muted); }
+.accountOverview strong { font-size: clamp(1.05rem, 1.8vw, 1.45rem); line-height: 1.4; overflow-wrap: anywhere; }
+.summaryAction { margin-top: 4px; font-size: .85rem; color: var(--accent); }
+.accountOverview a:hover .summaryAction, .residentServices a:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.ledger, .residentServices { min-width: 0; }
+.ledger .request { border-width: 0 0 1px; border-radius: 0; margin: 0; padding: 14px 2px; }
+.ledger .feedback { padding-block: 12px; }
+.ledger .asideHeader { margin-bottom: 4px; }
+.residentServices { padding-top: 20px; border-top: 1px solid var(--line); }
+.residentServices h2 { margin: 0 0 14px; font-size: 1.05rem; }
+.residentServices nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.residentServices a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.residentServices a:hover { background: var(--paper); border-color: var(--accent); }
+.residentServices a span { color: var(--accent); font-size: .8125rem; font-weight: 400; }
+@media (max-width: 620px) {
+  .overview { gap: 24px; }
+  .accountOverview, .residentServices nav { grid-template-columns: minmax(0, 1fr); }
+  .accountOverview a + a { border-inline-start: 0; border-top: 1px solid var(--line-strong); }
+}
