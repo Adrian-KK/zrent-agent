@@ -121,9 +121,14 @@ function App() {
       </header>
       <div className={styles.layout}>
         <aside className={styles.sidebar}>
-          <nav className={styles.sidebarNav} aria-label="租务导航">
+          <nav className={styles.sidebarNav} aria-label="租务导航" data-status={showStatus}>
             <a href="/" aria-current={!showStatus ? "page" : undefined}>对话</a>
             <a href="/status" aria-current={showStatus ? "page" : undefined}>办理情况</a>
+            {/* The shared capsule follows the pointed or focused link, inspired by LeiBox Fluid Tooltip. */}
+            <span className={styles.sidebarHint} aria-hidden="true">
+              <span>继续租务对话</span>
+              <span>查看申请与租住进展</span>
+            </span>
           </nav>
         </aside>
         <main ref={main} className={styles.main}>
