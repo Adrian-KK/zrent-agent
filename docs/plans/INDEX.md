@@ -1,5 +1,11 @@
 # ZRent 实施方案索引
 
+## 当前实施
+
+| 文件名 | Phase | 范围 | 状态 |
+| --- | --- | --- | --- |
+| [phase06-zrent-agent-workspace.md](phase06-zrent-agent-workspace.md) | 06 | 浏览器 Agent 对话与五步租务页面 | 本地开发分支联调 |
+
 ## 基础设计参考
 
 | 文件名 | Phase | 范围 | 状态 |

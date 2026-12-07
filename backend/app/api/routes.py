@@ -302,6 +302,35 @@ def update_facility_resource_rule(
     return svc.change_facility_rule(caller, facility_id.value, operation_id, body)
 
 
+@router.get("/conversations")
+def list_conversations(
+    response: Response,
+    before: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=15, ge=1, le=50),
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+) -> dict:
+    if caller.actor_type != "renter":
+        raise DomainError(403, "permission_denied", "只允许租客查看自己的对话历史。")
+    response.headers["Cache-Control"] = "no-store"
+    return svc.list_conversations(caller=caller, before=before, limit=limit)
+
+
+@router.get("/conversations/{conversation_id}/runs")
+def list_conversation_runs(
+    conversation_id: str,
+    response: Response,
+    before: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=25, ge=1, le=50),
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+) -> dict:
+    if caller.actor_type != "renter":
+        raise DomainError(403, "permission_denied", "只允许租客查看自己的对话历史。")
+    response.headers["Cache-Control"] = "no-store"
+    return svc.list_conversation_runs(caller=caller, conversation_id=conversation_id, before=before, limit=limit)
+
+
 @router.post("/conversations", status_code=201)
 async def create_conversation(
     body: CreateConversationBody,

@@ -545,7 +545,7 @@ export function ReviewsPage() {
                 </button>
               </div>
 
-              {import.meta.env.DEV && (
+              {import.meta.env.DEV && new URLSearchParams(location.search).get("dev") === "1" && (
                 <details className={styles.details}>
                   <summary>Dev Simulation Controls</summary>
                   <div className={styles.devButtons}>

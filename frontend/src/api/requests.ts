@@ -104,11 +104,14 @@ export function listRequests(
   types: string[],
   limit = 10,
   userId: string = S2_USER_ID,
+  signal?: AbortSignal,
+  cursor?: string,
 ): Promise<RequestListResponse> {
   const params = new URLSearchParams();
   for (const t of types) params.append("type", t);
   params.set("limit", String(limit));
-  return apiCall<RequestListResponse>(`/api/requests?${params.toString()}`, {}, userId);
+  if (cursor) params.set("cursor", cursor);
+  return apiCall<RequestListResponse>(`/api/requests?${params.toString()}`, { signal }, userId);
 }
 
 // Confirm purpose. Caller persists idempotencyKey per (requestId, version) so retries reuse the same key.

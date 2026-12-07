@@ -515,6 +515,66 @@ class ZRentService:
             "createdAt": now,
         }
 
+    def list_conversations(
+        self, *, caller: CallerContext, before: str | None, limit: int,
+    ) -> dict[str, Any]:
+        with self.db.read() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.conversation_id, c.created_at, MAX(r.updated_at) AS last_activity,
+                       COUNT(r.run_id) AS turn_count
+                FROM conversations c
+                JOIN conversation_runs r ON r.conversation_id = c.conversation_id AND r.user_id = c.user_id
+                WHERE c.user_id = ? AND c.status = 'active'
+                  AND (? IS NULL OR (c.created_at, c.conversation_id) < (
+                    SELECT created_at, conversation_id FROM conversations
+                    WHERE user_id = ? AND conversation_id = ?
+                  ))
+                GROUP BY c.conversation_id, c.created_at
+                ORDER BY c.created_at DESC, c.conversation_id DESC
+                LIMIT ?
+                """,
+                (caller.user_id, before, caller.user_id, before, limit + 1),
+            ).fetchall()
+        page = rows[:limit]
+        return {
+            "items": [
+                {"conversationId": row["conversation_id"], "createdAt": row["created_at"],
+                 "lastActivityAt": row["last_activity"], "turnCount": row["turn_count"]}
+                for row in page
+            ],
+            "nextBefore": page[-1]["conversation_id"] if len(rows) > limit else None,
+        }
+
+    def list_conversation_runs(
+        self, *, caller: CallerContext, conversation_id: str, before: str | None, limit: int,
+    ) -> dict[str, Any]:
+        with self.db.read() as conn:
+            owned = conn.execute(
+                "SELECT 1 FROM conversations WHERE conversation_id = ? AND user_id = ? AND status = 'active'",
+                (conversation_id, caller.user_id),
+            ).fetchone()
+            if owned is None:
+                raise DomainError(404, "not_found_or_not_owned", "会话不存在或无权访问。")
+            rows = conn.execute(
+                """
+                SELECT * FROM conversation_runs
+                WHERE conversation_id = ? AND user_id = ?
+                  AND (? IS NULL OR (created_at, run_id) < (
+                    SELECT created_at, run_id FROM conversation_runs
+                    WHERE conversation_id = ? AND user_id = ? AND run_id = ?
+                  ))
+                ORDER BY created_at DESC, run_id DESC
+                LIMIT ?
+                """,
+                (conversation_id, caller.user_id, before, conversation_id, caller.user_id, before, limit + 1),
+            ).fetchall()
+        page = rows[:limit]
+        return {
+            "items": [self._format_run(row) for row in page],
+            "nextBefore": page[-1]["run_id"] if len(rows) > limit else None,
+        }
+
     @staticmethod
     def new_conversation_id() -> str:
         return f"conv_{uuid.uuid4().hex[:16]}"

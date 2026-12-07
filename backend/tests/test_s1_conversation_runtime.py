@@ -114,6 +114,21 @@ def test_b02_own_card_can_be_recovered_and_followed_up(tmp_path: Path) -> None:
             assert len(calls) == 2
             assert calls[0]["id"] != calls[1]["id"]
 
+            history = await client.get("/api/conversations?limit=1")
+            assert history.status_code == 200
+            assert history.headers["cache-control"] == "no-store"
+            assert history.json()["items"][0]["conversationId"] == conversation.json()["conversationId"]
+            assert history.json()["items"][0]["turnCount"] == 2
+            newer = await client.get(f"{path}?limit=1")
+            assert newer.status_code == 200
+            assert newer.json()["items"][0]["runId"] != run["runId"]
+            earlier = await client.get(path, params={"before": newer.json()["nextBefore"], "limit": 1})
+            assert [item["runId"] for item in earlier.json()["items"]] == [run["runId"]]
+            assert "text_hash" not in earlier.text and "给 B02 做收入预检" not in earlier.text
+            other_user = {"X-ZRent-User-Id": "bob"}
+            assert (await client.get("/api/conversations", headers=other_user)).json()["items"] == []
+            assert (await client.get(path, headers=other_user)).status_code == 404
+
     asyncio.run(scenario())
 
 

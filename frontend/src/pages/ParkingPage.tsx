@@ -321,7 +321,7 @@ export function ParkingPage() {
             <span>{error}</span>
             <span>
               Make sure occupancy is confirmed and your Residence credential is issued (
-              <a className={styles.link} href="/b02">
+              <a className={styles.link} href="/status?view=residency">
                 check Residency Status
               </a>
               ).
@@ -418,7 +418,7 @@ export function ParkingPage() {
                 </button>
               </div>
 
-              {import.meta.env.DEV && (
+              {import.meta.env.DEV && new URLSearchParams(location.search).get("dev") === "1" && (
                 <details className={styles.details}>
                   <summary>Dev Simulation Controls</summary>
                   <div className={styles.devButtons}>

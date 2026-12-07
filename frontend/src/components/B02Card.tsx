@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { API_BASE, ApiError } from "../api/requests";
 import { getResidency, type CredentialStatus, type Residency } from "../api/residency";
 import styles from "./C03Card.module.css";
+import workspace from "./Workspace.module.css";
 
 const POLL_MS = 3000;
 
@@ -109,6 +110,12 @@ export function B02Card({ fixed, children }: Props) {
         {notice && <span>{notice}</span>}
       </div>
 
+      {!fixed && residency.credentialStatus === "issued" && (
+        <nav className={workspace.serviceLinks} aria-label="居民服务">
+          <a href="/status?view=parking">申请居民停车 ↗</a>
+          <a href="/status?view=reviews">发布匿名评价 ↗</a>
+        </nav>
+      )}
       {children}
     </section>
   );

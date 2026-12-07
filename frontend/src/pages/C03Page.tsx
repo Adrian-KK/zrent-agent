@@ -1,12 +1,9 @@
 import { useEffect, useState } from "react";
-import { API_BASE, ApiError, getRequest, type ZRentRequest } from "../api/requests";
+import { API_BASE, ApiError, DEV_USER_ID, getRequest, listRequests, S2_USER_ID, type RequestSummary, type ZRentRequest } from "../api/requests";
 import { C03Card } from "../components/C03Card";
+import styles from "../components/Workspace.module.css";
 
-type LoadState =
-  | { kind: "no-id" }
-  | { kind: "loading" }
-  | { kind: "error"; message: string }
-  | { kind: "ready"; request: ZRentRequest };
+type LoadState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; request: ZRentRequest };
 
 function idFromUrl(): string | null {
   const { pathname, search } = window.location;
@@ -14,58 +11,84 @@ function idFromUrl(): string | null {
   return verificationPath?.[1] ?? new URLSearchParams(search).get("requestId");
 }
 
-export function C03Page() {
-  const [requestId, setRequestId] = useState<string | null>(idFromUrl);
-  const [state, setState] = useState<LoadState>(
-    requestId ? { kind: "loading" } : { kind: "no-id" },
+function PrecheckIndex() {
+  const [items, setItems] = useState<RequestSummary[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    void listRequests(["income_precheck"], 10, S2_USER_ID, controller.signal)
+      .then((result) => setItems(result.items))
+      .catch(() => {
+        if (!controller.signal.aborted) setError("暂时无法读取收入预检申请。");
+      });
+    return () => controller.abort();
+  }, []);
+  return (
+    <section aria-label="收入预检申请">
+      <header className={styles.asideHeader}><h1>收入预检</h1><a className={styles.textAction} href="/">在对话中发起</a></header>
+      {error && <p role="alert">{error}</p>}
+      {!error && !items && <p role="status">正在加载申请…</p>}
+      {items?.length === 0 && <p>暂无收入预检申请。</p>}
+      {items?.map((item) => (
+        <article className={styles.request} key={item.requestId}>
+          <p>{item.summary || item.requestId}</p>
+          <a href={"/status?view=precheck&requestId=" + encodeURIComponent(item.requestId)}>查看申请</a>
+        </article>
+      ))}
+    </section>
   );
+}
+
+export function C03Page({ embedded = false, onRequestChange }: { embedded?: boolean; onRequestChange?: () => void }) {
+  const requestId = idFromUrl();
+  const [state, setState] = useState<LoadState>({ kind: "loading" });
+  const workspaceIdentity = window.location.pathname === "/status" ||
+    new URLSearchParams(window.location.search).get("flow") === "agent";
+  const userId = workspaceIdentity ? S2_USER_ID : DEV_USER_ID;
 
   useEffect(() => {
     if (!requestId) return;
     let cancelled = false;
-    getRequest(requestId)
-      .then((request) => !cancelled && setState({ kind: "ready", request }))
-      .catch((err: unknown) => {
+    getRequest(requestId, userId)
+      .then((request) => {
+        if (request.action !== "income_precheck") throw new ApiError(422, "wrong_action", "该申请不是收入预检。");
+        if (!cancelled) setState({ kind: "ready", request });
+      })
+      .catch((error: unknown) => {
         if (cancelled) return;
-        const message =
-          err instanceof ApiError
-            ? `${err.message}（${err.code}）`
-            : `连不上后端，请确认 ${API_BASE} 已启动`;
+        const message = error instanceof ApiError ? error.message : "连不上后端，请确认 " + API_BASE + " 已启动。";
         setState({ kind: "error", message });
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [requestId]);
+    return () => { cancelled = true; };
+  }, [requestId, userId]);
+
+  if (!requestId) return <PrecheckIndex />;
 
   switch (state.kind) {
-    case "no-id":
-      return <p>缺少申请编号。请使用 ZRent 返回的浏览器确认链接打开此页。</p>;
     case "loading":
-      return <p>正在加载申请…</p>;
+      return <p role="status">正在加载申请…</p>;
     case "error":
       return <p role="alert">加载失败：{state.message}</p>;
     case "ready":
       return (
         <C03Card
+          userId={userId}
+          embedded={embedded}
+          showDevControls={!workspaceIdentity}
           request={state.request}
-          onUpdate={(next) =>
-            // 只接受更新或相同版本，避免迟到的旧响应把卡片改回去。
-            setState((s) =>
-              s.kind === "ready" && next.version < s.request.version
-                ? s
-                : { kind: "ready", request: next },
-            )
-          }
+          onUpdate={(next) => {
+            setState((current) => current.kind === "ready" &&
+              next.requestId === current.request.requestId && next.version >= current.request.version
+                ? { kind: "ready", request: next } : current);
+            onRequestChange?.();
+          }}
           onRestart={(next) => {
-            // 换成新草稿，并把新编号写进地址栏，刷新后还是这一笔。
-            const id = encodeURIComponent(next.requestId);
-            const nextPath = window.location.pathname.startsWith("/verify/")
-              ? `/verify/${id}`
-              : `/c03?requestId=${id}`;
-            window.history.pushState(null, "", nextPath);
-            setRequestId(next.requestId);
-            setState({ kind: "ready", request: next });
+            const url = new URL(window.location.href);
+            if (url.pathname.startsWith("/verify/")) url.pathname = "/verify/" + encodeURIComponent(next.requestId);
+            else url.searchParams.set("requestId", next.requestId);
+            window.history.pushState(null, "", url);
+            onRequestChange?.();
+            window.dispatchEvent(new PopStateEvent("popstate"));
           }}
         />
       );

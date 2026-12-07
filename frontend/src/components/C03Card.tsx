@@ -53,6 +53,9 @@ function consentKey(requestId: string, version: number): string {
 }
 
 interface Props {
+  userId: string;
+  showDevControls: boolean;
+  embedded: boolean;
   request: ZRentRequest;
   onUpdate: (next: ZRentRequest) => void;
   // 用户点「重新发起申请」后，页面换成新草稿。
@@ -72,8 +75,9 @@ function viewOf(r: ZRentRequest): View {
   return "other";
 }
 
-export function C03Card({ request, onUpdate, onRestart }: Props) {
+export function C03Card({ userId, showDevControls, embedded, request, onUpdate, onRestart }: Props) {
   const { data } = request;
+  const Heading = embedded ? "h3" : "h1";
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
@@ -90,13 +94,13 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
   useEffect(() => {
     if (view !== "waiting") return;
     let cancelled = false;
-    getProofRequest(request.requestId)
+    getProofRequest(request.requestId, userId)
       .then((p) => !cancelled && setProof(p))
       .catch(() => !cancelled && setProof(null));
     return () => {
       cancelled = true;
     };
-  }, [view, request.requestId]);
+  }, [view, request.requestId, userId]);
 
   // 到期提示：到点后用原 requestId 回读。后端是读取时才标记过期，
   // 所以略晚一点读，没变化就隔几秒再读，最多 5 次。
@@ -108,7 +112,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
     let timer: number | undefined;
     const check = async (attempt: number) => {
       try {
-        const next = await getRequest(latest.current.request.requestId);
+        const next = await getRequest(latest.current.request.requestId, userId);
         if (cancelled) return;
         if (viewOf(next) === "expired" || next.version > latest.current.request.version) {
           latest.current.onUpdate(next);
@@ -125,13 +129,13 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [deadline]);
+  }, [deadline, userId]);
 
   // 409 / 410 说明原申请的状态变了：查回原申请，用最新状态更新原卡。
   async function recover(err: unknown): Promise<boolean> {
     if (err instanceof ApiError && (err.status === 409 || err.status === 410)) {
       try {
-        onUpdate(await getRequest(request.requestId));
+        onUpdate(await getRequest(request.requestId, userId));
         return true;
       } catch {
         return false;
@@ -152,7 +156,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
     try {
       let challenge: ProofRequest;
       try {
-        challenge = await getProofRequest(requestId);
+        challenge = await getProofRequest(requestId, userId);
       } catch (err) {
         if (!(await recover(err))) show(err);
         return;
@@ -169,10 +173,10 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
           setWalletNotice(`钱包出了点问题：${result.message}。可以重试。`);
           return;
         case "cancelled":
-          onUpdate(await postWalletOutcome(requestId, "user_cancelled"));
+          onUpdate(await postWalletOutcome(requestId, "user_cancelled", userId));
           return;
         case "presentation":
-          onUpdate(await postPresentation(requestId, result.presentation));
+          onUpdate(await postPresentation(requestId, result.presentation, userId));
           return;
       }
     } catch (err) {
@@ -180,7 +184,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
       // 验证服务不可用：后端已把原申请改成 service_error，回读后原卡会显示重试。
       if (err instanceof ApiError && err.status === 503) {
         try {
-          onUpdate(await getRequest(requestId));
+          onUpdate(await getRequest(requestId, userId));
         } catch {
           /* 保留下面的提示 */
         }
@@ -202,6 +206,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
         request.requestId,
         request.version,
         consentKey(request.requestId, request.version),
+        { userId },
       );
       onUpdate(next);
     } catch (err) {
@@ -220,7 +225,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
     setError(null);
     setWalletNotice(null);
     try {
-      onUpdate(await postWalletOutcome(request.requestId, outcome));
+      onUpdate(await postWalletOutcome(request.requestId, outcome, userId));
     } catch (err) {
       if (!(await recover(err))) show(err);
     } finally {
@@ -232,7 +237,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
     setBusy("restart");
     setError(null);
     try {
-      onRestart(await createDraft(data.roomId ?? ""));
+      onRestart(await createDraft(data.roomId ?? "", userId));
     } catch (err) {
       show(err);
     } finally {
@@ -241,13 +246,13 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
   }
 
   return (
-    <section className={styles.card} aria-label="收入预检卡">
+    <section className={(embedded ? styles.embedded : styles.card) + " " + styles.confirmation} aria-label="收入预检卡">
       <header className={styles.header}>
         <span className={styles.tag}>收入预检</span>
         <span className={styles.status}>{status}</span>
       </header>
 
-      <h1 className={styles.room}>{data.roomName ?? data.roomId ?? "房源"}</h1>
+      <Heading className={styles.room}>{data.roomName ?? data.roomId ?? "房源"}</Heading>
       <p className={styles.roomId}>房源 {data.roomId ?? "-"}</p>
 
       <dl className={styles.rows}>
@@ -294,7 +299,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
             {busy === "wallet" ? "请在钱包中确认…" : "打开钱包"}
           </button>
 
-          {import.meta.env.DEV && (
+          {import.meta.env.DEV && showDevControls && (
             <details className={styles.dev}>
               <summary>联调操作（仅开发环境）</summary>
               <div className={styles.devButtons}>
@@ -324,9 +329,7 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
             <span>你的凭证没有满足这套房源的收入门槛，本次申请已结束。</span>
           </div>
           {request.nextAction === "choose_another_room" && (
-            <button className={styles.confirm} type="button" disabled title="房源列表页接入后跳转">
-              选择其他房源
-            </button>
+            <a className={styles.link} href="/">返回对话查找其他房源</a>
           )}
         </>
       )}
@@ -340,10 +343,9 @@ export function C03Card({ request, onUpdate, onRestart }: Props) {
           {data.roomId && (
             <a
               className={styles.confirm}
-              style={{ display: "block", textAlign: "center", textDecoration: "none", marginTop: 12, boxSizing: "border-box" }}
-              href={`/payment?requestId=${encodeURIComponent(request.requestId)}&roomId=${encodeURIComponent(data.roomId)}`}
+              href={`/status?view=payment&requestId=${encodeURIComponent(request.requestId)}&roomId=${encodeURIComponent(data.roomId)}`}
             >
-              Continue to Testnet Rent Payment →
+              继续测试网付款
             </a>
           )}
         </>

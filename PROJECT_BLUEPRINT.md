@@ -88,6 +88,10 @@ Phase 03 的 [业务工作流](https://github.com/Adrian-KK/zrent-agent/blob/1e0
 
 当前活跃方案：[Phase 01 同版递进租住流程](docs/plans/phase01-progressive-rental-flow.md)（业务基线）与 [Phase 02 ZRent 专用 Agent 改造与实施方案](docs/plans/phase02-opencode-dedicated-agent.md)（最新执行基线，11 月 27 日 – 12 月 9 日）。
 
+### Phase 06 · 浏览器租务工作台
+
+浏览器提供对话与办理情况两个入口。对话可恢复租客已有会话并打开独立确认卡，办理情况集中展示申请历史、付款、入住等状态。当前开发状态与验收范围见 [Phase 06](docs/plans/phase06-zrent-agent-workspace.md)。
+
 ## 四、技术选型详情
 
 - **页面**：React、TypeScript、Vite、CSS Modules；Concordium 浏览器钱包。
@@ -111,6 +115,14 @@ python -B experiments/wallet-trial/trial.py
 页面：`http://127.0.0.1:8773`；共享数据：`/catalog`。需要匹配的测试凭证和 Concordium 钱包才能进行真实证明。业务测试使用模拟验证响应；此处不新增未实现的 React / OpenCode / FastAPI 启动命令。
 
 ## 六、更新日志
+
+### 2026-12-08
+
+- 浏览器主导航收敛为对话与办理情况。确认卡使用独立渐变样式；后端提供按租客隔离的历史会话与轮次分页。
+
+### 2026-12-07
+
+- 本地分支接入浏览器租务工作台。预检交接、对话恢复和钱包取消已用本地 FastAPI 验证，模型与钱包采用测试替身。用原草图的黑金暖白统一页面，桌面将申请详情与对话并排，移动端保留返回位置和未发送的草稿。详见 [Phase 06](docs/plans/phase06-zrent-agent-workspace.md)。
 
 ### 2026-12-01
 
@@ -171,6 +183,8 @@ python -B experiments/wallet-trial/trial.py
 | 02 | 基于 OpenCode 轻改装的专用 Agent（C1–C5）、首批接口契约、11/27–12/9 排期与退出规则（执行基线） | 已规划，待启动验证与实现；不因文档提交标为完成 | [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) |
 | 03（细化稿） | 源码接入、工具选择与调度、业务工作流、Tool/API、只读 A2A、预约与入场扩展 | 修订版 6，待实现与验收，新增赛期范围待确认 | [Phase 03](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md) |
 
+| 06 | 浏览器 Agent 对话与五步租务工作台 | 本地开发分支联调 | [Phase 06](docs/plans/phase06-zrent-agent-workspace.md) |
+
 ## 九、文档导航
 
 | 文档 | 说明 |
@@ -181,6 +195,7 @@ python -B experiments/wallet-trial/trial.py
 | [Phase 02](docs/plans/phase02-opencode-dedicated-agent.md) | 2026-11-27 专用 Agent 改造与实施方案（最新执行基线） |
 | [Phase 03](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-zrent-agent-framework-draft.md) | OpenCode 源码接入与预约、入场框架细化；待实现 |
 | [Phase 03 Tool/API](https://github.com/Adrian-KK/zrent-agent/blob/1e0c7035b90ad7f641ddf027cc44d9ec468c18ed/docs/plans/phase03-tool-api-contracts.md) | 工具参数、REST、状态、事务对象与错误码目标契约 |
+| [Phase 06](docs/plans/phase06-zrent-agent-workspace.md) | 浏览器 Agent 工作台设计和联调范围 |
 | [共享数据说明](demo/README.md) | 房源字段与第一步用例 |
 | [历史方案目录](docs/archive/) | 完成后原名归档；当前暂无已完成方案 |
 

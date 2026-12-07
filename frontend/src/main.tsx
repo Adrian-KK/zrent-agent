@@ -1,77 +1,127 @@
-import React from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { AgentPage } from "./pages/AgentPage";
 import { B02Page } from "./pages/B02Page";
 import { C03Page } from "./pages/C03Page";
 import { ParkingPage } from "./pages/ParkingPage";
 import { PaymentPage } from "./pages/PaymentPage";
 import { ReviewsPage } from "./pages/ReviewsPage";
+import { StatusPage } from "./pages/StatusPage";
+import styles from "./components/Workspace.module.css";
 import "./global.css";
 
-interface NavItem {
-  href: string;
-  label: string;
-  match: (pathname: string) => boolean;
-}
-
-const NAV_ITEMS: NavItem[] = [
-  {
-    href: "/c03",
-    label: "1. Income Pre-Check",
-    match: (p) => p === "/" || p.startsWith("/c03") || p.startsWith("/verify/"),
-  },
-  {
-    href: "/payment",
-    label: "2. Rent Payment",
-    match: (p) => p.startsWith("/payment"),
-  },
-  {
-    href: "/b02",
-    label: "3. Residency",
-    match: (p) => p.startsWith("/b02"),
-  },
-  {
-    href: "/parking",
-    label: "4. Parking",
-    match: (p) => p.startsWith("/parking"),
-  },
-  {
-    href: "/reviews",
-    label: "5. Anonymous Reviews",
-    match: (p) => p.startsWith("/reviews"),
-  },
+const services = [
+  { id: "precheck", label: "收入预检", legacyPath: /^\/(?:c03|verify)(?:\/|$)/, Page: C03Page },
+  { id: "payment", label: "租金付款", legacyPath: /^\/payment(?:\/|$)/, Page: PaymentPage },
+  { id: "residency", label: "入住凭证", legacyPath: /^\/b02(?:\/|$)/, Page: B02Page },
+  { id: "parking", label: "居民停车", legacyPath: /^\/parking(?:\/|$)/, Page: ParkingPage },
+  { id: "reviews", label: "匿名评价", legacyPath: /^\/reviews(?:\/|$)/, Page: ReviewsPage },
 ];
 
-function resolvePage(pathname: string): React.ComponentType {
-  if (pathname.startsWith("/b02")) return B02Page;
-  if (pathname.startsWith("/payment")) return PaymentPage;
-  if (pathname.startsWith("/parking")) return ParkingPage;
-  if (pathname.startsWith("/reviews")) return ReviewsPage;
-  return C03Page;
+function locationKey() {
+  return window.location.pathname + window.location.search;
 }
 
-const pathname = window.location.pathname;
-const Page = resolvePage(pathname);
+function isThreadDetail(pathname: string, search: string) {
+  return /^\/verify\/[A-Za-z0-9_-]+\/?$/.test(pathname) &&
+    new URLSearchParams(search).get("flow") === "agent";
+}
 
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <nav className="zrent-nav" aria-label="ZRent Stage Two Navigation">
-      <div className="zrent-nav-inner">
-        <span className="zrent-brand">ZRent</span>
-        <div className="zrent-nav-links">
-          {NAV_ITEMS.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              className={`zrent-nav-link ${item.match(pathname) ? "zrent-nav-link-active" : ""}`}
-            >
-              {item.label}
-            </a>
-          ))}
-        </div>
-      </div>
-    </nav>
-    <main className="shell">
+function App() {
+  const [route, setRoute] = useState(locationKey);
+  const [requestRevision, setRequestRevision] = useState(0);
+  const [pathname, query] = route.split("?");
+  const view = new URLSearchParams(query).get("view");
+  const service = services.find((item) => pathname === "/status" ? item.id === view : item.legacyPath.test(pathname));
+  const Page = service?.Page;
+  const threadDetail = isThreadDetail(pathname, query ?? "");
+  const showStatus = !threadDetail && (pathname === "/status" || !!Page);
+  const previousRoute = useRef(route);
+  const openFrom = useRef<HTMLAnchorElement | null>(null);
+  const main = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    function sync() { setRoute(locationKey()); }
+    function onLink(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!link || link.target || link.hasAttribute("download")) return;
+      const url = new URL(link.href);
+      if (url.origin !== location.origin || url.hash) return;
+      if (url.pathname !== "/" && url.pathname !== "/status" && !services.some((item) => item.legacyPath.test(url.pathname))) return;
+      event.preventDefault();
+      const next = url.pathname + url.search;
+      if (next === locationKey()) return;
+      if (link.hasAttribute("data-thread-request") && isThreadDetail(url.pathname, url.search)) openFrom.current = link;
+      history.pushState(null, "", next);
+      setRoute(next);
+    }
+    window.addEventListener("popstate", sync);
+    document.addEventListener("click", onLink);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      document.removeEventListener("click", onLink);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (previousRoute.current === route) return;
+    const [previousPath, previousQuery] = previousRoute.current.split("?");
+    previousRoute.current = route;
+    if (pathname === "/" && isThreadDetail(previousPath, previousQuery ?? "")) {
+      const trigger = openFrom.current;
+      openFrom.current = null;
+      if (trigger?.isConnected && trigger.getClientRects().length) {
+        trigger.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (!threadDetail || window.matchMedia("(max-width: 720px)").matches) {
+      if (previousPath !== pathname) window.scrollTo(0, 0);
+    }
+    const selector = threadDetail ? "[data-detail-heading]" :
+      showStatus ? "[data-status-heading]" : "[data-workspace-heading]";
+    main.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  }, [pathname, route, showStatus, threadDetail]);
+
+  useEffect(() => {
+    document.title = "ZRent · " + (showStatus ? "办理情况" : "租务助理");
+  }, [showStatus]);
+
+  const detail = threadDetail ? (
+    <section className={styles.detail} key={route} aria-label="收入预检确认卡">
+      <header className={styles.asideHeader}>
+        <h2 tabIndex={-1} data-detail-heading>确认卡</h2>
+        <a href="/" className={styles.textAction}>返回对话</a>
+      </header>
+      <C03Page embedded onRequestChange={() => setRequestRevision((revision) => revision + 1)} />
+    </section>
+  ) : undefined;
+
+  const statusDetail = showStatus && Page && service ? (
+    <section key={route} className={styles.statusDetail} aria-label={service.label}>
       <Page />
-    </main>
-  </React.StrictMode>,
-);
+    </section>
+  ) : undefined;
+
+  return (
+    <div className={styles.app}>
+      <header className={styles.masthead}>
+        <div className={styles.mastheadInner}>
+          <a href="/" className={styles.brand} aria-label="ZRent 租务助理">ZRent</a>
+          <nav className={styles.nav} aria-label="租务导航">
+            <a href="/" aria-current={!showStatus ? "page" : undefined}>对话</a>
+            <a href="/status" aria-current={showStatus ? "page" : undefined}>办理情况</a>
+          </nav>
+          <span className={styles.network}>Concordium 测试网</span>
+        </div>
+      </header>
+      <main ref={main} className={styles.main}>
+        <AgentPage active={!showStatus} detail={detail} requestRevision={requestRevision} />
+        {showStatus && <StatusPage detail={statusDetail} />}
+      </main>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);

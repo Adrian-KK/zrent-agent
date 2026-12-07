@@ -202,6 +202,7 @@ def create_app(
         return {
             "ok": True,
             "service": "zrent-backend-s1",
+            "agentConfigured": app.state.conversation_runtime is not None,
             "contractVersion": cfg.zrent_contract_version,
             "facilitiesEnabled": cfg.zrent_enable_facilities,
             "siteAccessEnabled": access.enabled,

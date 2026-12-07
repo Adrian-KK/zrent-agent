@@ -6,6 +6,14 @@
 
 **文件放置**　React 页面放 `src/pages/`，确认和状态组件放 `src/components/`，浏览器 API 适配放 `src/api/`，钱包放 `src/wallet/`。Node.js CLI 放 `cli/`，两端共用的类型、请求客户端核心和状态映射放 `shared/`。现阶段以[共享房源](../demo/rooms.json)和[接口说明](../backend/app/api/README.md)联调。
 
+## 浏览器租务工作台
+
+启动 [本地 Agent 对话服务](../backend/README.md#本地-agent-对话联调)，再运行前端的 `npm ci` 和 `npm run dev`，打开 `http://127.0.0.1:5173/`。工作台、预检卡和二阶段页面使用同一个本地租客，默认 `renter-demo-b02`。如需调整，设置 `VITE_ZRENT_B02_USER`。直接从 CLI 打开的确认链接使用 `VITE_ZRENT_DEV_USER`，默认 `demo-renter`。
+
+开发环境下，原 CLI 确认页仍提供联调操作。停车和评价页面可通过 `?dev=1` 显示原有联调控件。
+
+顶部「对话」可打开自己的历史会话、恢复 Agent 回复和申请卡，然后继续发送。原始输入保留在当前页面内存。「办理情况」集中查看申请历史、付款和入住状态，也可打开停车与评价详情。付款和凭证签发的环境配置见 [二阶段联调指南](../docs/plans/stage-two-integration-guide.md)。
+
 ## 双端职责
 
 | 入口 | 首版体验 |

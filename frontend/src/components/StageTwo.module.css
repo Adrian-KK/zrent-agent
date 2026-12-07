@@ -7,10 +7,10 @@
 
 .card {
   padding: 22px;
-  border: 1px solid #d9dee7;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 2px 10px rgba(20, 30, 60, 0.06);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+
 }
 
 .header {
@@ -24,10 +24,10 @@
 .tag {
   font-size: 12px;
   font-weight: 600;
-  color: #2f5bd8;
-  background: #eaf0ff;
+  color: var(--action);
+  background: var(--soft);
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .tagGreen {
@@ -36,7 +36,7 @@
   color: #146c3b;
   background: #e8f6ee;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .tagAmber {
@@ -45,13 +45,13 @@
   color: #8a4b00;
   background: #fff4e5;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .status {
   font-size: 13px;
   font-weight: 600;
-  color: #5b6478;
+  color: var(--muted);
 }
 
 .title {
@@ -64,7 +64,7 @@
   margin: 0 0 16px;
   font-size: 13px;
   line-height: 1.5;
-  color: #5b6478;
+  color: var(--muted);
 }
 
 .rows {
@@ -82,7 +82,7 @@
 }
 
 .rows dt {
-  color: #5b6478;
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -96,7 +96,7 @@
 .highlight {
   font-size: 19px !important;
   font-weight: 700 !important;
-  color: #1c2333;
+  color: var(--ink);
 }
 
 .mono {
@@ -114,7 +114,7 @@
 .field label {
   font-size: 13px;
   font-weight: 600;
-  color: #374151;
+  color: var(--ink);
 }
 
 .input,
@@ -123,12 +123,12 @@
   width: 100%;
   box-sizing: border-box;
   padding: 10px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   font: inherit;
   font-size: 14px;
-  background: #fff;
-  color: #1c2333;
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .textarea {
@@ -146,20 +146,20 @@
 
 .zoneBtn {
   padding: 10px 8px;
-  border: 1px solid #d9dee7;
-  border-radius: 10px;
-  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
   cursor: pointer;
   display: grid;
   gap: 2px;
   text-align: left;
-  color: #1c2333;
+  color: var(--ink);
 }
 
 .zoneBtnActive {
-  border-color: #2f5bd8;
-  background: #eaf0ff;
-  color: #1e3a8a;
+  border-color: var(--action);
+  background: var(--soft);
+  color: var(--ink);
 }
 
 .zoneBtn strong {
@@ -168,7 +168,7 @@
 
 .zoneBtn span {
   font-size: 11px;
-  color: #5b6478;
+  color: var(--muted);
 }
 
 .chipRow {
@@ -180,18 +180,18 @@
 
 .chip {
   padding: 6px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 999px;
-  background: #fff;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
   font-size: 13px;
   cursor: pointer;
-  color: #374151;
+  color: var(--ink);
 }
 
 .chipActive {
-  border-color: #2f5bd8;
-  background: #eaf0ff;
-  color: #1e3a8a;
+  border-color: var(--action);
+  background: var(--soft);
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -206,30 +206,31 @@
   flex: 1 1 200px;
   padding: 12px 16px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius);
   font-size: 14px;
   font-weight: 600;
-  color: #fff;
-  background: #2f5bd8;
+  color: var(--gold);
+  background: var(--action);
   cursor: pointer;
   text-align: center;
   text-decoration: none;
 }
 
 .primary:disabled {
-  background: #aab6d6;
+  background: var(--soft);
+  color: var(--muted);
   cursor: not-allowed;
 }
 
 .secondary {
   flex: 0 1 auto;
   padding: 11px 14px;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   font-size: 14px;
   font-weight: 600;
-  color: #1c2333;
-  background: #fff;
+  color: var(--ink);
+  background: var(--surface);
   cursor: pointer;
   text-align: center;
   text-decoration: none;
@@ -244,7 +245,7 @@
   flex: 0 1 auto;
   padding: 11px 14px;
   border: 1px solid #f5c2c7;
-  border-radius: 10px;
+  border-radius: var(--radius);
   font-size: 14px;
   font-weight: 600;
   color: #b42318;
@@ -264,15 +265,15 @@
   display: grid;
   gap: 4px;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   font-size: 14px;
   line-height: 1.5;
   margin-bottom: 12px;
 }
 
 .bannerWaiting {
-  background: #eaf0ff;
-  color: #1f3a8a;
+  background: var(--soft);
+  color: var(--ink);
 }
 
 .bannerSuccess {
@@ -298,9 +299,9 @@
 
 .reviewItem {
   padding: 14px;
-  border: 1px solid #e5e9f2;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #fafbfd;
+  background: var(--surface);
   display: grid;
   gap: 8px;
 }
@@ -309,7 +310,7 @@
   margin: 0;
   font-size: 14px;
   line-height: 1.55;
-  color: #1c2333;
+  color: var(--ink);
   white-space: pre-wrap;
 }
 
@@ -322,25 +323,25 @@
 .pill {
   font-size: 11px;
   font-weight: 600;
-  color: #374151;
-  background: #edf1f7;
+  color: var(--ink);
+  background: var(--soft);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .meta {
   margin-top: 12px;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--muted);
   word-break: break-all;
 }
 
 .details {
   margin-top: 14px;
   padding-top: 10px;
-  border-top: 1px solid #edf1f7;
+  border-top: 1px solid var(--soft);
   font-size: 13px;
-  color: #5b6478;
+  color: var(--muted);
 }
 
 .details summary {
@@ -358,9 +359,9 @@
 
 .devButtons button {
   padding: 7px 10px;
-  border: 1px dashed #aab6d6;
+  border: 1px dashed var(--line-strong);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
   font-size: 12px;
   cursor: pointer;
 }
@@ -377,18 +378,26 @@
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid #e5e9f2;
-  border-radius: 10px;
-  background: #fafbfd;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
   font-size: 13px;
 }
 
 .link {
-  color: #2f5bd8;
+  color: var(--action);
   font-weight: 600;
   text-decoration: none;
 }
 
 .link:hover {
   text-decoration: underline;
+}
+
+.primary:hover:not(:disabled) { background: var(--action-hover); }
+.secondary:hover:not(:disabled), .zoneBtn:hover:not(:disabled), .chip:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.primary, .secondary, .zoneBtn, .chip {
+  transition: background-color var(--duration) var(--ease-out), border-color var(--duration) var(--ease-out);
 }

@@ -551,8 +551,8 @@ export function PaymentPage() {
                 )}
               </div>
               <div className={styles.actions}>
-                <a className={styles.primary} href="/b02">
-                  Continue to Residency Status (/b02) →
+                <a className={styles.primary} href="/status?view=residency">
+                  查看入住情况
                 </a>
               </div>
             </>
