@@ -122,9 +122,9 @@ export function StatusPage({ detail }: { detail?: ReactNode }) {
           </section>
           <section aria-labelledby="manage-title" className={styles.residentServices}>
             <h2 id="manage-title">住户服务</h2>
-            <nav aria-labelledby="manage-title">
-              <a href="/status?view=parking">居民停车<span>办理停车资格 →</span></a>
-              <a href="/status?view=reviews">匿名评价<span>查看住户评价 →</span></a>
+            <nav aria-labelledby="manage-title" onPointerMove={moveCardLight}>
+              <a href="/status?view=parking">居民停车<span>办理停车资格</span></a>
+              <a href="/status?view=reviews">匿名评价<span>查看住户评价</span></a>
             </nav>
           </section>
         </div>

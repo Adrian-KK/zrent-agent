@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   cancelConversationRun, checkBackend, createConversation, getConversationRun, listConversationRuns, sendConversationMessage,
@@ -58,10 +59,12 @@ function runText(run: ConversationRun): string {
   return run.result?.text || (run.status === "waiting" ? waitReasons[run.waitReason] ?? "等待业务处理。" : "本轮已结束。");
 }
 
-export function AgentPage({ active, detail, requestRevision }: {
+export function AgentPage({ active, detail, requestRevision, historyHost, onOpenChat }: {
   active: boolean;
   detail?: ReactNode;
   requestRevision: number;
+  historyHost: HTMLElement | null;
+  onOpenChat: () => void;
 }) {
   const detailOpen = !!detail;
   const [initialSession] = useState(restoreSession);
@@ -317,12 +320,8 @@ export function AgentPage({ active, detail, requestRevision }: {
     setLoadingOlder(false);
     olderScrollHeight.current = null;
     followLatest.current = true;
-    if (detailOpen) {
-      window.history.pushState(null, "", "/");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    } else if (!id) {
-      composer.current?.focus();
-    }
+    onOpenChat();
+    if (active && !detailOpen) composer.current?.focus();
   }
 
   const connection = { checking: "连接中", ready: "业务 API 已连接", unconfigured: "Agent 未配置", offline: "连接已断开" }[backend];
@@ -331,13 +330,16 @@ export function AgentPage({ active, detail, requestRevision }: {
     <div className={styles.workspace} hidden={!active} data-detail={detailOpen}>
       <header className={styles.workspaceHeader}>
         <h1 data-workspace-heading tabIndex={-1}>租务助理</h1>
-        <div className={styles.headerActions}>
-          {!detailOpen && <a className={styles.textAction + " " + styles.historyShortcut} href="#conversation-history-title">历史</a>}
-          <button type="button" className={styles.secondary} onClick={() => selectConversation()} disabled={!!busy || loadingHistory}>
-            新对话
-          </button>
-        </div>
       </header>
+      {historyHost && createPortal(
+        <>
+          <button type="button" className={styles.newConversation} onClick={() => selectConversation()}
+            disabled={!!busy || loadingHistory}>
+            <span aria-hidden="true">＋</span> 新对话
+          </button>
+          <ConversationHistory selected={selectedHistory} revision={historyRevision}
+            disabled={!!busy || loadingHistory} onSelect={selectConversation} />
+        </>, historyHost)}
       <div className={styles.columns}>
         <section className={styles.chat} aria-label="Agent 对话">
           <div
@@ -416,13 +418,16 @@ export function AgentPage({ active, detail, requestRevision }: {
                   }
                 }}
               />
+              <div className={styles.composerActions}>
+              <span className={styles.composerShortcut}>Enter 发送 · Shift + Enter 换行</span>
               {busy ? (
                 <button className={styles.secondary} type="button" disabled={!busy.runId || stopping} onClick={() => void stop()}>
                   {stopping ? "正在停止…" : "停止"}
                 </button>
               ) : (
-                <button className={styles.primary} type="submit" disabled={!draft.trim() || !!retry || loadingHistory}>发送</button>
+                <button className={styles.primary} type="submit" disabled={!draft.trim() || !!retry || loadingHistory}><span>发送 ↑</span></button>
               )}
+              </div>
             </div>
             <div className={styles.composerMeta}>
               <p className={styles.inputNote}>请勿在对话中填写收入金额或证件信息。</p>
@@ -434,10 +439,7 @@ export function AgentPage({ active, detail, requestRevision }: {
           </form>
         </section>
 
-        <aside className={styles.context} aria-label={detail ? "办理详情" : "对话历史"}>
-          {detail ?? <ConversationHistory selected={session.current?.conversationId} revision={historyRevision}
-            disabled={!!busy || loadingHistory} onSelect={selectConversation} />}
-        </aside>
+        {detail && <aside className={styles.context} aria-label="办理详情">{detail}</aside>}
       </div>
     </div>
   );
