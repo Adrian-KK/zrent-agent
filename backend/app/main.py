@@ -206,6 +206,7 @@ def create_app(
             "contractVersion": cfg.zrent_contract_version,
             "facilitiesEnabled": cfg.zrent_enable_facilities,
             "siteAccessEnabled": access.enabled,
+            "paymentsEnabled": payments.enabled,
             "roomsLoaded": len(catalog.rooms_list),
         }
 

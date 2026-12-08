@@ -21,6 +21,7 @@ from app.payments.contracts import AccountAddress, CreatePaymentBody, Payment, P
 
 MICRO_CCD_PER_CCD = 1_000_000
 EXPLORER_TRANSACTION = "https://ccdexplorer.io/testnet/transaction/"
+DEMO_PAYMENT_LEASE_STATUS = "payment_demo"
 logger = logging.getLogger(__name__)
 
 
@@ -107,24 +108,62 @@ class PaymentService:
             raise DomainError(404, "not_found_or_not_owned", "付款记录不存在或无权访问。")
         return row
 
+    @staticmethod
+    def _lease_is_active(lease: sqlite3.Row, now: datetime) -> bool:
+        return lease["status"] == "active" and (
+            datetime.fromisoformat(lease["starts_at"]) <= now < datetime.fromisoformat(lease["ends_at"])
+        )
+
+    def _resolve_precheck_lease(
+        self, conn: sqlite3.Connection, caller: CallerContext, room_id: str, now: datetime,
+    ) -> sqlite3.Row:
+        property_id = self.business.catalog.community["id"]
+        leases = conn.execute(
+            "SELECT * FROM leases WHERE user_id = ? AND property_id = ? AND room_id = ?",
+            (caller.user_id, property_id, room_id),
+        ).fetchall()
+        property_leases = [lease for lease in leases if lease["status"] != DEMO_PAYMENT_LEASE_STATUS]
+        if property_leases:
+            active = [lease for lease in property_leases if self._lease_is_active(lease, now)]
+            if not active:
+                raise DomainError(409, "lease_not_active", "租约未生效或已失效。")
+            if len(active) > 1:
+                raise DomainError(409, "lease_id_required", "该房源有多份有效租约，请指定租约。")
+            return active[0]
+        if leases:
+            return leases[0]
+
+        # Share the monthly payment limit across repeated pre-checks for the same renter and room.
+        lease_id = f"lease-payment-demo-{uuid4().hex}"
+        timestamp = now.isoformat()
+        # The demo record has no rental term or occupancy and cannot qualify for residence issuance.
+        return conn.execute(
+            """INSERT INTO leases (lease_id, property_id, user_id, room_id, holder_ref, status, starts_at, ends_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+            (lease_id, property_id, caller.user_id, room_id, lease_id, DEMO_PAYMENT_LEASE_STATUS,
+             timestamp, timestamp),
+        ).fetchone()
+
     def create(self, caller: CallerContext, body: CreatePaymentBody, key: str) -> tuple[int, Payment]:
         self._require_enabled()
         self.business.check_agent_badge(caller)
         with self.db.write_transaction() as conn:
-            lease = self._owned_lease(conn, caller, body.leaseId)
+            lease = self._owned_lease(conn, caller, body.leaseId) if body.leaseId is not None else None
             prior = conn.execute(
                 "SELECT * FROM payments WHERE user_id = ? AND idempotency_key = ?", (caller.user_id, key)
             ).fetchone()
             if prior is not None:
-                if (prior["room_id"], prior["lease_id"], prior["request_id"]) != (
-                    body.roomId, body.leaseId, body.requestId
+                if (prior["room_id"], prior["request_id"]) != (body.roomId, body.requestId) or (
+                    body.leaseId is not None and prior["lease_id"] != body.leaseId
                 ):
                     raise DomainError(409, "idempotency_conflict", "该幂等键已用于其他付款意向。")
                 self._check_quote(body, prior["amount_micro_ccd"], prior["recipient"], replay=True)
                 return 200, _payment(prior)
 
             room = self.business.catalog.get_room(body.roomId)
-            if room is None or lease["room_id"] != body.roomId or lease["property_id"] != self.business.catalog.community["id"]:
+            if room is None or (lease is not None and (
+                lease["room_id"] != body.roomId or lease["property_id"] != self.business.catalog.community["id"]
+            )):
                 raise DomainError(422, "payment_target_mismatch", "租约和房源不匹配。")
             request = conn.execute(
                 """SELECT target_json, proof_status, business_status FROM requests
@@ -141,15 +180,16 @@ class PaymentService:
                 raise DomainError(409, "income_precheck_required", "付款前须先通过收入预检。")
 
             now = datetime.now(timezone.utc)
-            if lease["status"] != "active" or not (
-                datetime.fromisoformat(lease["starts_at"]) <= now < datetime.fromisoformat(lease["ends_at"])
-            ):
+            if lease is None:
+                lease = self._resolve_precheck_lease(conn, caller, body.roomId, now)
+            elif lease["status"] != DEMO_PAYMENT_LEASE_STATUS and not self._lease_is_active(lease, now):
                 raise DomainError(409, "lease_not_active", "租约未生效或已失效。")
+            lease_id = lease["lease_id"]
             billing_month = now.strftime("%Y-%m")
             if conn.execute(
                 """SELECT 1 FROM payments WHERE lease_id = ? AND billing_month = ?
                    AND status IN ('pending', 'confirmed')""",
-                (body.leaseId, billing_month),
+                (lease_id, billing_month),
             ).fetchone() is not None:
                 raise DomainError(409, "payment_already_exists", "该租约本月已有待处理或已确认的付款。")
 
@@ -169,7 +209,7 @@ class PaymentService:
                        payment_id, lease_id, request_id, user_id, room_id, billing_month,
                        idempotency_key, amount_micro_ccd, recipient, status, created_at
                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?) RETURNING *""",
-                (payment_id, body.leaseId, body.requestId, caller.user_id, body.roomId, billing_month,
+                (payment_id, lease_id, body.requestId, caller.user_id, body.roomId, billing_month,
                  key, amount, recipient, now.isoformat()),
             ).fetchone()
             _audit(conn, row, "created", "pending", caller)

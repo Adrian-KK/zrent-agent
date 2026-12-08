@@ -17,7 +17,7 @@ PaymentStatus = Literal["pending", "confirmed", "failed", "cancelled"]
 
 class CreatePaymentBody(StrictModel):
     roomId: ResourceId
-    leaseId: ResourceId
+    leaseId: ResourceId | None = None
     requestId: ResourceId
     amountCcd: Decimal | None = Field(default=None, gt=0)
     recipient: AccountAddress | None = None

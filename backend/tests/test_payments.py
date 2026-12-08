@@ -52,9 +52,9 @@ def make_app(tmp_path, *, enabled=True, network="testnet"):
     return app
 
 
-def income_request(client, *, verified=True, renter=RENTER, room="B02"):
+def income_request(client, *, verified=True, renter=RENTER, room="B02", attempt="1"):
     draft = client.post(
-        "/api/requests", headers={**renter, "Idempotency-Key": f"income-{room}"},
+        "/api/requests", headers={**renter, "Idempotency-Key": f"income-{room}-{attempt}"},
         json={"action": "income_precheck", "target": {"roomId": room}},
     )
     assert draft.status_code in (200, 201)
@@ -63,7 +63,7 @@ def income_request(client, *, verified=True, renter=RENTER, room="B02"):
         return request_id
     path = f"/api/requests/{request_id}"
     consent = client.post(
-        path + "/consent", headers={**renter, "Idempotency-Key": f"consent-{room}"},
+        path + "/consent", headers={**renter, "Idempotency-Key": f"consent-{request_id}"},
         json={"expectedVersion": 1},
     )
     assert consent.status_code == 200
@@ -166,34 +166,95 @@ def test_creation_uses_server_quote_and_requires_verified_income(payments):
     assert payment["transactionHash"] is None and payment["confirmedAt"] is None
 
 
-def test_c02_6a_demo_payment_reads_after_precheck_with_an_existing_lease(payments):
+def test_c02_6a_precheck_resolves_a_demo_lease_and_creates_an_intent(payments):
     client, _, _ = payments
     room_id = "C02-6A"
-    lease_id = "lease-demo-c02-6a"
-    with client.app.state.zrent_service.db.write_transaction() as conn:
-        conn.execute("""
-            INSERT INTO leases (lease_id, property_id, user_id, room_id, holder_ref, status, starts_at, ends_at)
-            SELECT ?, property_id, user_id, ?, 'holder-demo-c02-6a', status, starts_at, ends_at
-            FROM leases WHERE lease_id = ?
-        """, (lease_id, room_id, B02_DEMO_LEASE_ID))
-
+    draft_id = income_request(client, room=room_id, verified=False)
+    headers = {**RENTER, "Idempotency-Key": "pay-c02-6a"}
+    body = {"roomId": room_id, "requestId": draft_id}
+    assert error_code(client.post("/api/payments", headers=headers, json=body), 409) == "income_precheck_required"
     request_id = income_request(client, room=room_id)
     request = client.get(f"/api/requests/{request_id}", headers=RENTER).json()
     assert request["data"]["roomId"] == room_id and request["proofStatus"] == "verified"
-    params = {"leaseId": lease_id}
-    assert client.get("/api/payments", params=params, headers=RENTER).json() == {"items": []}
+    body["requestId"] = request_id
+    other = client.post("/api/payments", headers={**headers, **OTHER}, json=body)
+    assert error_code(other, 404) == "not_found_or_not_owned"
+    wrong_room = client.post("/api/payments", headers=headers, json={**body, "roomId": "C03"})
+    assert error_code(wrong_room, 422) == "payment_target_mismatch"
+    wrong_quote = client.post("/api/payments", headers=headers, json={**body, "amountCcd": "1"})
+    assert error_code(wrong_quote, 409) == "payment_quote_mismatch"
 
-    intent = client.post("/api/payments", headers={**RENTER, "Idempotency-Key": "pay-c02-6a"},
-                         json={"roomId": room_id, "leaseId": lease_id, "requestId": request_id})
-    assert intent.status_code == 201, intent.text
+    db = client.app.state.zrent_service.db
+    with db.read() as conn:
+        assert conn.execute("SELECT 1 FROM leases WHERE room_id = ?", (room_id,)).fetchone() is None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        intents = [pool.submit(client.post, "/api/payments", headers=headers, json=body) for _ in range(2)]
+    results = [intent.result() for intent in intents]
+    assert sorted(result.status_code for result in results) == [200, 201]
+    payment = results[0].json()
+    assert payment == results[1].json()
+    lease_id = payment["leaseId"]
+    params = {"leaseId": lease_id}
     response = client.get("/api/payments", params=params, headers=RENTER)
     assert response.status_code == 200
-    assert response.json() == {"items": [intent.json()]}
-    payment = response.json()["items"][0]
+    assert response.json() == {"items": [payment]}
     assert (payment["roomId"], payment["leaseId"], payment["requestId"]) == (room_id, lease_id, request_id)
     assert (payment["amountCcd"], payment["amountMicroCcd"], payment["recipient"]) == ("7.22", 7_220_000, RECIPIENT)
     assert payment["simulation"] and payment["status"] == "pending" and payment["transactionHash"] is None
     assert error_code(client.get("/api/payments", params=params, headers=OTHER), 404) == "not_found_or_not_owned"
+    explicit_retry = client.post("/api/payments", headers=headers, json={**body, "leaseId": lease_id})
+    assert (explicit_retry.status_code, explicit_retry.json()) == (200, payment)
+
+    new_request_id = income_request(client, room=room_id, attempt="2")
+    duplicate = client.post(
+        "/api/payments", headers={**headers, "Idempotency-Key": "pay-c02-6a-again"},
+        json={**body, "requestId": new_request_id},
+    )
+    assert error_code(duplicate, 409) == "payment_already_exists"
+    with db.read() as conn:
+        leases = conn.execute("SELECT lease_id, status FROM leases WHERE room_id = ?", (room_id,)).fetchall()
+        assert [tuple(lease) for lease in leases] == [(lease_id, "payment_demo")]
+        assert conn.execute("SELECT 1 FROM occupancies WHERE lease_id = ?", (lease_id,)).fetchone() is None
+
+
+def test_precheck_without_lease_id_uses_existing_property_lease(payments):
+    client, _, _ = payments
+    request_id = income_request(client)
+    body = {"roomId": "B02", "requestId": request_id}
+    headers = {**RENTER, "Idempotency-Key": "pay-existing-lease"}
+    response = client.post("/api/payments", headers=headers, json=body)
+    assert response.status_code == 201
+    assert response.json()["leaseId"] == B02_DEMO_LEASE_ID
+
+
+def test_precheck_without_lease_id_cannot_bypass_an_inactive_property_lease(payments):
+    client, _, _ = payments
+    request_id = income_request(client)
+    with client.app.state.zrent_service.db.write_transaction() as conn:
+        conn.execute("UPDATE leases SET status = 'inactive' WHERE lease_id = ?", (B02_DEMO_LEASE_ID,))
+    response = client.post(
+        "/api/payments", headers={**RENTER, "Idempotency-Key": "pay-inactive-lease"},
+        json={"roomId": "B02", "requestId": request_id},
+    )
+    assert error_code(response, 409) == "lease_not_active"
+
+
+def test_precheck_requires_lease_id_when_multiple_property_leases_are_active(payments):
+    client, _, _ = payments
+    request_id = income_request(client)
+    with client.app.state.zrent_service.db.write_transaction() as conn:
+        conn.execute("""
+            INSERT INTO leases (lease_id, property_id, user_id, room_id, holder_ref, status, starts_at, ends_at)
+            SELECT 'lease-other-b02', property_id, user_id, room_id, holder_ref, status, starts_at, ends_at
+            FROM leases WHERE lease_id = ?
+        """, (B02_DEMO_LEASE_ID,))
+    response = client.post(
+        "/api/payments", headers={**RENTER, "Idempotency-Key": "pay-ambiguous-lease"},
+        json={"roomId": "B02", "requestId": request_id},
+    )
+    assert error_code(response, 409) == "lease_id_required"
+    assert create(client, request_id).status_code == 201
 
 
 def test_payment_reads_and_writes_are_scoped_to_owner(payments):
@@ -382,6 +443,16 @@ def test_payments_cannot_be_enabled_on_mainnet(tmp_path):
     with TestClient(make_app(tmp_path, network="mainnet")) as client:
         assert not client.app.state.payments.enabled
         assert error_code(create(client, "not-verified"), 404) == "payments_disabled"
+
+
+@pytest.mark.parametrize(("enabled", "network", "expected"), [
+    (True, "testnet", True), (False, "testnet", False), (True, "mainnet", False),
+])
+def test_health_reports_effective_payment_switch_without_a_lease(tmp_path, enabled, network, expected):
+    with TestClient(make_app(tmp_path, enabled=enabled, network=network)) as client:
+        response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["paymentsEnabled"] is expected
 
 
 def test_polling_recovers_persisted_submission_from_new_app(tmp_path, monkeypatch):
