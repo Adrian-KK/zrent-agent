@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
 import { getResidency, type CredentialStatus } from "../api/residency";
-import { PAYMENTS_DISABLED_DETAIL, PAYMENTS_DISABLED_TITLE, getPaymentsAvailability, type PaymentStatus } from "../api/payments";
+import {
+  DEMO_B02_LEASE_ID,
+  PAYMENTS_DISABLED_DETAIL,
+  PAYMENTS_DISABLED_TITLE,
+  getPaymentsAvailability,
+  listPayments,
+  type PaymentStatus,
+} from "../api/payments";
 import { RequestRecord } from "../components/RequestRecord";
 import styles from "../components/Workspace.module.css";
 
@@ -57,13 +64,16 @@ export function StatusPage({ detail }: { detail?: ReactNode }) {
     }).catch(() => {
       if (!controller.signal.aborted) setResidency("暂时无法读取入住状态");
     });
-    void getPaymentsAvailability(S2_USER_ID).then((availability) => {
+    void getPaymentsAvailability().then(async (availability) => {
       if (controller.signal.aborted || pageEpoch.current !== epoch) return;
       setPaymentsDisabled(availability.state === "disabled");
       if (availability.state === "disabled") setPayment(PAYMENTS_DISABLED_TITLE);
       else if (availability.state === "unknown") setPayment("暂时无法读取付款");
       else {
-        const latest = availability.items[0];
+        // Payments are on: show the latest record on the B02 demo lease, if this renter has one.
+        const items = await listPayments(DEMO_B02_LEASE_ID, S2_USER_ID).then((res) => res.items).catch(() => []);
+        if (controller.signal.aborted || pageEpoch.current !== epoch) return;
+        const latest = items[0];
         setPayment(latest ? latest.billingMonth + " · " + paymentLabel[latest.status] : "可以发起首月付款");
       }
     });

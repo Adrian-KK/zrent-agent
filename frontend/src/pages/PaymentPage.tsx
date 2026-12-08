@@ -28,8 +28,8 @@ function syncUrlPaymentId(paymentId: string | null) {
   window.history.replaceState(null, "", `${url.pathname}${url.search}`);
 }
 
-function stableCreateKey(leaseId: string, roomId: string, requestId: string, nonce: number): string {
-  const storageKey = `zrent:payment:create:${leaseId}:${roomId}:${requestId}:${nonce}`;
+function stableCreateKey(leaseId: string | null, roomId: string, requestId: string, nonce: number): string {
+  const storageKey = `zrent:payment:create:${leaseId ?? "auto"}:${roomId}:${requestId}:${nonce}`;
   try {
     const saved = sessionStorage.getItem(storageKey);
     if (saved) return saved;
@@ -83,8 +83,8 @@ function rentToCcd(monthlyRent: number): string {
   return (monthlyRent / 1000).toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
 
-// The backend only seeds the B02 demo lease and has no endpoint to look a lease up by room or
-// request, so no other room has a lease the payment endpoint would accept. Never invent one.
+// B02 keeps its seeded demo lease. For any other room the lease is left out of the create request:
+// the backend resolves the renter's lease for that room (or a Testnet demo lease) and returns its id.
 function knownLeaseFor(roomId: string): string | null {
   return roomId === DEMO_B02_ROOM_ID ? DEMO_B02_LEASE_ID : null;
 }
@@ -115,6 +115,10 @@ function friendlyError(err: unknown): string {
       return "这份租约尚未生效或已经失效，暂时不能付款。";
     case "not_found_or_not_owned":
       return "没有找到对应的租约或申请记录。";
+    case "lease_id_required":
+      return "这套房源有多份有效租约，系统无法自动确定付款对应哪一份，请联系物业处理。";
+    case "payment_already_exists":
+      return "这套房源本月已经有一笔待处理或已确认的付款，请在办理进度中查看。";
     default:
       return err.message;
   }
@@ -163,7 +167,7 @@ export function PaymentPage() {
     async function hydrate() {
       setBusy("load");
       try {
-        const avail = await getPaymentsAvailability(S2_USER_ID);
+        const avail = await getPaymentsAvailability();
         if (cancelled) return;
         setAvailability(avail.state);
 
@@ -195,10 +199,11 @@ export function PaymentPage() {
         const lease = found ? knownLeaseFor(found.roomId) : null;
         setLeaseId(lease);
 
-        // The availability probe already listed the B02 demo lease; reuse it instead of re-fetching.
+        // B02 demo path: load the existing lease history and resume an active payment.
         if (avail.state === "enabled" && lease === DEMO_B02_LEASE_ID) {
-          setHistory(avail.items);
-          const active = avail.items.find((p) => p.status === "confirmed" || p.status === "pending");
+          const items = await refreshHistory(lease);
+          if (cancelled) return;
+          const active = items.find((p) => p.status === "confirmed" || p.status === "pending");
           if (active) {
             setPayment(active);
             syncUrlPaymentId(active.paymentId);
@@ -251,25 +256,30 @@ export function PaymentPage() {
     setError(err instanceof ApiError ? `${err.message} (${err.code})` : "Unable to reach backend.");
   }
 
-  const canCreate = availability === "enabled" && !!target?.verified && !!leaseId && !payment;
+  const canCreate = availability === "enabled" && !!target?.verified && !payment;
 
   async function handleCreateIntent() {
-    if (!canCreate || !target || !leaseId) return;
+    if (!canCreate || !target) return;
     setBusy("create");
     setError(null);
     setWalletNotice(null);
     try {
       const key = stableCreateKey(leaseId, target.roomId, target.requestId, attemptNonce);
+      // Only B02 sends its known lease; other rooms omit leaseId and use the one the backend returns.
       const created = await createPayment(
-        { roomId: target.roomId, leaseId, requestId: target.requestId },
+        leaseId
+          ? { roomId: target.roomId, leaseId, requestId: target.requestId }
+          : { roomId: target.roomId, requestId: target.requestId },
         key,
         S2_USER_ID,
       );
-      setPayment(created);
-      syncUrlPaymentId(created.paymentId);
-      void refreshHistory(created.leaseId);
+      setLeaseId(created.leaseId);
+      const loaded = await getPayment(created.paymentId, S2_USER_ID).catch(() => created);
+      setPayment(loaded);
+      syncUrlPaymentId(loaded.paymentId);
+      void refreshHistory(loaded.leaseId);
     } catch (err) {
-      if (err instanceof ApiError && err.code === "payment_already_exists") {
+      if (leaseId && err instanceof ApiError && err.code === "payment_already_exists") {
         const items = await refreshHistory(leaseId);
         const existing = items.find((p) => p.status === "pending" || p.status === "confirmed");
         if (existing) {
@@ -411,13 +421,6 @@ export function PaymentPage() {
     };
   else if (!target.verified)
     blocked = { title: "这份收入预检尚未通过", detail: "预检通过后才能付款。", href: "/status", link: "查看办理进度 →" };
-  else if (!leaseId)
-    blocked = {
-      title: "这套房源的租约还没有建立",
-      detail: `房源 ${target.roomId} 的收入预检已通过，但系统里还没有这套房源的租约，所以暂时无法创建付款。物业建立租约后即可在这里付款。`,
-      href: "/status",
-      link: "查看办理进度 →",
-    };
 
   return (
     <div className={styles.page}>
