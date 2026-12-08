@@ -4,12 +4,16 @@ import {
   DEMO_B02_ROOM_ID,
   cancelPayment,
   createPayment,
+  PAYMENTS_DISABLED_DETAIL,
+  PAYMENTS_DISABLED_TITLE,
   getPayment,
+  getPaymentsAvailability,
   listPayments,
   reportPaymentTransaction,
   type Payment,
+  type PaymentsAvailability,
 } from "../api/payments";
-import { ApiError, S2_USER_ID, listRequests } from "../api/requests";
+import { ApiError, S2_USER_ID, getRequest, listRequests, type ZRentRequest } from "../api/requests";
 import { encodeCborTextMemoHex, sendPaymentTransfer } from "../wallet/concordium";
 import styles from "../components/StageTwo.module.css";
 
@@ -49,11 +53,80 @@ function formatDateTime(iso: string): string {
   });
 }
 
+// What the payment is for: a verified income pre-check and the room it covers.
+interface PaymentTarget {
+  requestId: string;
+  roomId: string;
+  roomName?: string;
+  monthlyRent?: number;
+  verified: boolean;
+}
+
+function isVerified(item: { proofStatus: string; businessStatus: string }): boolean {
+  return item.proofStatus === "verified" && item.businessStatus === "completed";
+}
+
+function toTarget(request: ZRentRequest): PaymentTarget | null {
+  const roomId = request.data.roomId;
+  if (!roomId) return null;
+  return {
+    requestId: request.requestId,
+    roomId,
+    roomName: request.data.roomName,
+    monthlyRent: typeof request.data.monthlyRent === "number" ? request.data.monthlyRent : undefined,
+    verified: isVerified(request),
+  };
+}
+
+// Demo conversion: 1 CCD = $1,000 (mirrors the backend quote, which is authoritative).
+function rentToCcd(monthlyRent: number): string {
+  return (monthlyRent / 1000).toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+
+// The backend only seeds the B02 demo lease and has no endpoint to look a lease up by room or
+// request, so no other room has a lease the payment endpoint would accept. Never invent one.
+function knownLeaseFor(roomId: string): string | null {
+  return roomId === DEMO_B02_ROOM_ID ? DEMO_B02_LEASE_ID : null;
+}
+
+// Prefer a ?requestId= from the URL; otherwise the newest verified pre-check, favouring a room
+// other than the B02 demo when one exists.
+async function findPaymentTarget(urlRequestId: string | null): Promise<PaymentTarget | null> {
+  if (urlRequestId) return toTarget(await getRequest(urlRequestId, S2_USER_ID));
+  const list = await listRequests(["income_precheck"], 10, S2_USER_ID);
+  const details = await Promise.all(
+    list.items.filter(isVerified).map((item) => getRequest(item.requestId, S2_USER_ID).catch(() => null)),
+  );
+  const targets = details.flatMap((detail) => {
+    const target = detail && toTarget(detail);
+    return target && target.verified ? [target] : [];
+  });
+  return targets.find((target) => target.roomId !== DEMO_B02_ROOM_ID) ?? targets[0] ?? null;
+}
+
+function friendlyError(err: unknown): string {
+  if (!(err instanceof ApiError)) return "暂时无法连接服务，请稍后重试。";
+  switch (err.code) {
+    case "payments_disabled":
+      return PAYMENTS_DISABLED_DETAIL;
+    case "income_precheck_required":
+      return "付款前需要先通过这套房源的收入预检。";
+    case "lease_not_active":
+      return "这份租约尚未生效或已经失效，暂时不能付款。";
+    case "not_found_or_not_owned":
+      return "没有找到对应的租约或申请记录。";
+    default:
+      return err.message;
+  }
+}
+
+type Availability = PaymentsAvailability["state"] | "loading";
+
 export function PaymentPage() {
-  const initialParams = new URLSearchParams(window.location.search);
-  const [roomId, setRoomId] = useState(initialParams.get("roomId") || DEMO_B02_ROOM_ID);
-  const [leaseId, setLeaseId] = useState(initialParams.get("leaseId") || DEMO_B02_LEASE_ID);
-  const [requestId, setRequestId] = useState(initialParams.get("requestId") || "");
+  const [availability, setAvailability] = useState<Availability>("loading");
+  const [target, setTarget] = useState<PaymentTarget | null>(null);
+  const [targetState, setTargetState] = useState<"loading" | "ready" | "error">("loading");
+  const [leaseId, setLeaseId] = useState<string | null>(null);
   const [attemptNonce, setAttemptNonce] = useState(0);
 
   const [payment, setPayment] = useState<Payment | null>(null);
@@ -69,7 +142,8 @@ export function PaymentPage() {
     document.title = "ZRent · Testnet Rent Payment";
   }, []);
 
-  async function refreshHistory(targetLeaseId: string = leaseId) {
+  async function refreshHistory(targetLeaseId: string | null = leaseId) {
+    if (!targetLeaseId) return [];
     try {
       const res = await listPayments(targetLeaseId, S2_USER_ID);
       setHistory(res.items);
@@ -79,7 +153,7 @@ export function PaymentPage() {
     }
   }
 
-  // Restore payment by ?paymentId=... or discover active lease payment + latest verified B02 income request.
+  // Restore payment by ?paymentId=..., otherwise derive room and amount from the verified pre-check.
   useEffect(() => {
     let cancelled = false;
     const params = new URLSearchParams(window.location.search);
@@ -89,49 +163,49 @@ export function PaymentPage() {
     async function hydrate() {
       setBusy("load");
       try {
-        if (urlPaymentId) {
+        const avail = await getPaymentsAvailability(S2_USER_ID);
+        if (cancelled) return;
+        setAvailability(avail.state);
+
+        if (urlPaymentId && avail.state === "enabled") {
           const loaded = await getPayment(urlPaymentId, S2_USER_ID);
-          if (!cancelled) {
-            setPayment(loaded);
-            setRoomId(loaded.roomId);
-            setLeaseId(loaded.leaseId);
-            setRequestId(loaded.requestId);
-          }
+          if (cancelled) return;
+          setPayment(loaded);
+          setLeaseId(loaded.leaseId);
+          setTarget({ requestId: loaded.requestId, roomId: loaded.roomId, verified: true });
+          setTargetState("ready");
           void refreshHistory(loaded.leaseId);
+          void getRequest(loaded.requestId, S2_USER_ID).then((request) => {
+            const detail = toTarget(request);
+            if (!cancelled && detail) setTarget(detail);
+          }).catch(() => { /* payment summary already shown */ });
           return;
         }
 
-        const existing = await refreshHistory(leaseId);
-        if (!cancelled && existing.length > 0) {
-          const active = existing.find((p) => p.status === "confirmed" || p.status === "pending");
+        let found: PaymentTarget | null = null;
+        try {
+          found = await findPaymentTarget(urlRequestId);
+        } catch {
+          if (!cancelled) setTargetState("error");
+          return;
+        }
+        if (cancelled) return;
+        setTarget(found);
+        setTargetState("ready");
+        const lease = found ? knownLeaseFor(found.roomId) : null;
+        setLeaseId(lease);
+
+        // The availability probe already listed the B02 demo lease; reuse it instead of re-fetching.
+        if (avail.state === "enabled" && lease === DEMO_B02_LEASE_ID) {
+          setHistory(avail.items);
+          const active = avail.items.find((p) => p.status === "confirmed" || p.status === "pending");
           if (active) {
             setPayment(active);
-            setRoomId(active.roomId);
-            setLeaseId(active.leaseId);
-            setRequestId(active.requestId);
             syncUrlPaymentId(active.paymentId);
           }
         }
-
-        if (!urlRequestId) {
-          try {
-            const reqs = await listRequests(["income_precheck"], 10, S2_USER_ID);
-            const verified = reqs.items.find(
-              (item) => item.proofStatus === "verified" && item.businessStatus === "completed",
-            );
-            if (!cancelled && verified) {
-              setRequestId((cur) => cur || verified.requestId);
-            }
-          } catch {
-            /* optional helper */
-          }
-        }
       } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof ApiError ? `${err.message} (${err.code})` : "Unable to load payment status.",
-          );
-        }
+        if (!cancelled) setError(friendlyError(err));
       } finally {
         if (!cancelled) setBusy(null);
       }
@@ -177,18 +251,17 @@ export function PaymentPage() {
     setError(err instanceof ApiError ? `${err.message} (${err.code})` : "Unable to reach backend.");
   }
 
+  const canCreate = availability === "enabled" && !!target?.verified && !!leaseId && !payment;
+
   async function handleCreateIntent() {
-    if (!requestId.trim()) {
-      setError("Please enter the verified income pre-check Request ID (e.g. from B02 verification).");
-      return;
-    }
+    if (!canCreate || !target || !leaseId) return;
     setBusy("create");
     setError(null);
     setWalletNotice(null);
     try {
-      const key = stableCreateKey(leaseId.trim(), roomId.trim(), requestId.trim(), attemptNonce);
+      const key = stableCreateKey(leaseId, target.roomId, target.requestId, attemptNonce);
       const created = await createPayment(
-        { roomId: roomId.trim(), leaseId: leaseId.trim(), requestId: requestId.trim() },
+        { roomId: target.roomId, leaseId, requestId: target.requestId },
         key,
         S2_USER_ID,
       );
@@ -197,7 +270,7 @@ export function PaymentPage() {
       void refreshHistory(created.leaseId);
     } catch (err) {
       if (err instanceof ApiError && err.code === "payment_already_exists") {
-        const items = await refreshHistory(leaseId.trim());
+        const items = await refreshHistory(leaseId);
         const existing = items.find((p) => p.status === "pending" || p.status === "confirmed");
         if (existing) {
           setPayment(existing);
@@ -206,7 +279,7 @@ export function PaymentPage() {
           return;
         }
       }
-      showError(err);
+      setError(friendlyError(err));
     } finally {
       setBusy(null);
     }
@@ -318,70 +391,94 @@ export function PaymentPage() {
   }
 
   const memoCborHex = payment ? encodeCborTextMemoHex(payment.memo) : null;
+  const loading = availability === "loading" || targetState === "loading";
+  const quotedCcd = target?.monthlyRent !== undefined ? rentToCcd(target.monthlyRent) : null;
+
+  let blocked: { title: string; detail: string; href: string; link: string } | null = null;
+  if (loading || payment) blocked = null;
+  else if (availability === "disabled")
+    blocked = { title: PAYMENTS_DISABLED_TITLE, detail: PAYMENTS_DISABLED_DETAIL, href: "/status", link: "查看办理进度 →" };
+  else if (availability === "unknown")
+    blocked = { title: "暂时无法连接付款服务", detail: "请稍后刷新页面再试。", href: "/status", link: "查看办理进度 →" };
+  else if (targetState === "error")
+    blocked = { title: "暂时无法读取收入预检", detail: "请稍后刷新页面再试。", href: "/status", link: "查看办理进度 →" };
+  else if (!target)
+    blocked = {
+      title: "还没有已通过的收入预检",
+      detail: "完成收入预检后，这里会自动带出房源和付款金额。",
+      href: "/",
+      link: "前往对话办理预检 →",
+    };
+  else if (!target.verified)
+    blocked = { title: "这份收入预检尚未通过", detail: "预检通过后才能付款。", href: "/status", link: "查看办理进度 →" };
+  else if (!leaseId)
+    blocked = {
+      title: "这套房源的租约还没有建立",
+      detail: `房源 ${target.roomId} 的收入预检已通过，但系统里还没有这套房源的租约，所以暂时无法创建付款。物业建立租约后即可在这里付款。`,
+      href: "/status",
+      link: "查看办理进度 →",
+    };
 
   return (
     <div className={styles.page}>
       <section className={styles.card} aria-label="Testnet Rent Payment Setup">
         <header className={styles.header}>
-          <span className={styles.tag}>First-Month Rent · Concordium Testnet</span>
-          <span className={styles.status}>Renter: {S2_USER_ID}</span>
+          <span className={styles.tag}>首月租金 · Concordium 测试网</span>
+          <span className={styles.status}>租客：{S2_USER_ID}</span>
         </header>
 
-        <h1 className={styles.title}>First-Month Rent Test Payment</h1>
+        <h1 className={styles.title}>首月租金测试付款</h1>
         <p className={styles.subtitle}>
-          After passing income pre-check for Unit B02, complete the Testnet CCD transfer with an encoded memo. Demo
-          conversion rate: <strong>1 CCD = $1,000 USD</strong> (B02 monthly rent $6,900 → <strong>6.9 CCD</strong>).
-          Payment amounts and accounts are public on Testnet; income and residency remain ZK-private.
+          房源和金额根据你已通过的收入预检自动带出。演示换算：<strong>1 CCD = $1,000</strong>，最终金额以服务端报价为准。
+          付款金额和账户在测试网上公开；收入与居住信息仍通过零知识证明保密。
         </p>
 
-        {!payment && (
-          <>
-            <div className={styles.field}>
-              <label htmlFor="pay-request-id">Verified Income Pre-Check Request ID</label>
-              <input
-                id="pay-request-id"
-                className={`${styles.input} ${styles.mono}`}
-                value={requestId}
-                onChange={(e) => setRequestId(e.target.value)}
-                placeholder="req_..."
-                disabled={busy !== null}
-              />
-            </div>
+        {!payment && loading && <p className={styles.subtitle} role="status">正在读取收入预检和付款状态…</p>}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div className={styles.field}>
-                <label htmlFor="pay-room-id">Room ID</label>
-                <input
-                  id="pay-room-id"
-                  className={styles.input}
-                  value={roomId}
-                  onChange={(e) => setRoomId(e.target.value)}
-                  disabled={busy !== null}
-                />
-              </div>
-              <div className={styles.field}>
-                <label htmlFor="pay-lease-id">Lease ID</label>
-                <input
-                  id="pay-lease-id"
-                  className={styles.input}
-                  value={leaseId}
-                  onChange={(e) => setLeaseId(e.target.value)}
-                  disabled={busy !== null}
-                />
-              </div>
+        {!payment && !loading && target && (
+          <dl className={styles.rows} aria-label="付款对象">
+            <div>
+              <dt>房源</dt>
+              <dd>{target.roomName ? `${target.roomId} · ${target.roomName}` : target.roomId}</dd>
             </div>
+            {target.monthlyRent !== undefined && (
+              <div>
+                <dt>月租</dt>
+                <dd>${target.monthlyRent.toLocaleString("en-US")}</dd>
+              </div>
+            )}
+            <div>
+              <dt>应付金额</dt>
+              <dd className={styles.highlight}>{quotedCcd ? `${quotedCcd} CCD` : "待服务端报价"}</dd>
+            </div>
+            <div>
+              <dt>收入预检</dt>
+              <dd className={styles.mono}>{target.requestId}</dd>
+            </div>
+          </dl>
+        )}
 
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={styles.primary}
-                onClick={handleCreateIntent}
-                disabled={busy !== null || !requestId.trim()}
-              >
-                {busy === "create" ? "Creating Payment Intent…" : "Create Testnet Payment Intent"}
-              </button>
-            </div>
-          </>
+        {blocked && (
+          <div className={styles.bannerWarn} role="status">
+            <strong>{blocked.title}</strong>
+            <span>{blocked.detail}</span>
+            <span>
+              <a className={styles.link} href={blocked.href}>{blocked.link}</a>
+            </span>
+          </div>
+        )}
+
+        {!payment && !loading && (
+          <div className={styles.actions}>
+            <button
+              type="button"
+              className={styles.primary}
+              onClick={handleCreateIntent}
+              disabled={busy !== null || !canCreate}
+            >
+              {busy === "create" ? "Creating Payment Intent…" : quotedCcd ? `创建 ${quotedCcd} CCD 付款意向` : "创建付款意向"}
+            </button>
+          </div>
         )}
 
         {error && (
@@ -598,7 +695,7 @@ export function PaymentPage() {
         </section>
       )}
 
-      {history.length > 0 && (
+      {history.length > 0 && leaseId && (
         <section className={styles.card} aria-label="Lease Payment History">
           <header className={styles.header}>
             <span className={styles.tag}>Lease Payments ({leaseId})</span>

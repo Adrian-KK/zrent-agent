@@ -227,8 +227,34 @@
   border-radius: var(--radius);
   background: var(--soft);
 }
-.agentMessage { max-width: 68ch; }
+.agentMessage { max-width: 68ch; min-width: 0; }
 .agentMessage p { margin: 4px 0 10px; }
+.markdown { font-size: .9375rem; line-height: 1.65; overflow-wrap: anywhere; }
+.markdown ul, .markdown ol { margin: 4px 0 10px; padding-left: 1.3em; }
+.markdown li + li { margin-top: 2px; }
+.markdown strong { font-weight: 650; }
+.markdown a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.markdown a:hover { color: var(--ink); }
+.markdown code { padding: 1px 4px; border-radius: 4px; background: var(--soft); font-size: .875em; }
+.markdownTable {
+  max-width: 100%;
+  margin: 6px 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  -webkit-overflow-scrolling: touch;
+}
+.markdownTable table { width: 100%; border-collapse: collapse; font-size: .875rem; line-height: 1.5; }
+.markdownTable th, .markdownTable td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.markdownTable td + td, .markdownTable th + th { border-left: 1px solid var(--line); }
+.markdownTable th { background: var(--soft); font-weight: 650; }
+.markdownTable tbody tr:last-child td { border-bottom: 0; }
 .speaker { color: var(--muted); font-size: .75rem; font-weight: 650; }
 .feedback { margin: 8px 0; color: var(--muted); font-size: .875rem; line-height: 1.5; }
 .feedback[role="alert"] { color: var(--danger); }

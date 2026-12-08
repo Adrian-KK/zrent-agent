@@ -5,6 +5,7 @@ import {
   type ConversationRun, type MessageInput, type RunCard,
 } from "../api/conversations";
 import { ApiError, listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
+import { AgentMarkdown } from "../components/AgentMarkdown";
 import { ConversationHistory } from "../components/ConversationHistory";
 import { RequestRecord, recordTime, statusLabel } from "../components/RequestRecord";
 import styles from "../components/Workspace.module.css";
@@ -379,7 +380,7 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
                       <span className={styles.speaker}>ZRent Agent</span>
                       <time dateTime={turn.run.createdAt}>{recordTime(turn.run.createdAt)}</time>
                     </div>
-                    <p>{runText(turn.run)}</p>
+                    <AgentMarkdown text={runText(turn.run)} />
                     {turn.run.result?.cards.map((card) => {
                       const current = recent.find((item) => item.requestId === card.requestId);
                       const status = loadingRecent && !current ? "正在读取申请状态…" :
