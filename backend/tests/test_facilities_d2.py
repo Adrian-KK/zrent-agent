@@ -258,11 +258,42 @@ def test_atomic_resource_expansion_guard(env):
     assert not env.fake.calls
 
 
-def add_blackout(env, resource, start, end, suffix):
+def add_blackout(env, resource, start, end, suffix, *, facility="soccer"):
     with env.db.write_transaction() as conn:
         conn.execute("""
-            INSERT INTO facility_blackouts VALUES (?, 'soccer', ?, ?, ?, 'active', 1, 1, ?, ?)
-        """, ("blk_" + suffix, resource, start, end, OFFER_ROW["checked_at"], OFFER_ROW["checked_at"]))
+            INSERT INTO facility_blackouts VALUES (?, ?, ?, ?, ?, 'active', 1, 1, ?, ?)
+        """, ("blk_" + suffix, facility, resource, start, end, OFFER_ROW["checked_at"], OFFER_ROW["checked_at"]))
+
+
+@pytest.mark.parametrize("end", ["2026-12-09T08:00:00-05:00", "2026-12-11T07:00:00-05:00", "2026-12-16T07:00:00-05:00"])
+def test_default_gym_calendar_returns_bookable_slots(env, end):
+    response = query(env, {"facilityIds": ["gym"], "timeMin": "2026-12-09T07:00:00-05:00",
+                           "timeMax": end, "durationMinutes": 60})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["queryStatus"] == "complete"
+    assert data["resourceStatuses"] == [{"resourceId": "gym-pool-1", "status": "ok"}]
+    assert data["items"][0]["startAt"] == "2026-12-09T07:00:00.000-05:00"
+    assert data["items"][0]["endAt"] == "2026-12-09T08:00:00.000-05:00"
+    assert data["items"][0]["remaining"] == 15
+    assert env.fake.query["resourceIds"] == ["gym-pool-1"]
+
+
+def test_gym_distinguishes_no_slots_from_calendar_failure(env, caplog):
+    body = {"facilityIds": ["gym"], "timeMin": "2026-12-09T07:00:00-05:00",
+            "timeMax": "2026-12-09T08:00:00-05:00", "durationMinutes": 60}
+    add_blackout(env, "gym-pool-1", "2026-12-09T12:00:00.000Z", "2026-12-09T13:00:00.000Z",
+                 "gym", facility="gym")
+    env.fake.data = lambda data: {**data, "results": [{"resourceId": "gym-pool-1", "status": "ok", "intervals": []}]}
+    response = query(env, body)
+    assert response.status_code == 200
+    assert response.json()["queryStatus"] == "complete"
+    assert response.json()["items"] == []
+
+    env.fake.mode = "error"
+    error(query(env, body), 503, "availability_unknown")
+    assert "stage=availability error_type=HTTPStatusError http_status=500" in caplog.text
+    assert "upstream-private-error" not in caplog.text and URL not in caplog.text
 
 
 def test_candidates_future_time_blackouts_expiry_and_requery(env):

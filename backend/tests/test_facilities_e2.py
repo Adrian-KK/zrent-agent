@@ -172,7 +172,12 @@ def test_invalid_mapping_rejects_every_entry_and_sends_no_query(env, tmp_path, v
 
 
 def test_real_mapping_from_environment_and_partial_query(tmp_path, monkeypatch):
-    assert f"ZRENT_FACILITY_CALENDAR_MAP={MAPPING}" in (REPO_ROOT / "backend/.env.example").read_text(encoding="utf-8")
+    monkeypatch.delenv("ZRENT_FACILITY_CALENDAR_MAP", raising=False)
+    default_mapping = Settings(_env_file=None).zrent_facility_calendar_map
+    assert set(configured_calendars(default_mapping)) == {SOCCER, GYM}
+    assert f"ZRENT_FACILITY_CALENDAR_MAP={default_mapping}\n" in (
+        REPO_ROOT / "backend/.env.example"
+    ).read_text(encoding="utf-8")
     monkeypatch.setenv("ZRENT_FACILITY_CALENDAR_MAP", MAPPING)
     fake = FakeCalendar()
 

@@ -166,6 +166,36 @@ def test_creation_uses_server_quote_and_requires_verified_income(payments):
     assert payment["transactionHash"] is None and payment["confirmedAt"] is None
 
 
+def test_c02_6a_demo_payment_reads_after_precheck_with_an_existing_lease(payments):
+    client, _, _ = payments
+    room_id = "C02-6A"
+    lease_id = "lease-demo-c02-6a"
+    with client.app.state.zrent_service.db.write_transaction() as conn:
+        conn.execute("""
+            INSERT INTO leases (lease_id, property_id, user_id, room_id, holder_ref, status, starts_at, ends_at)
+            SELECT ?, property_id, user_id, ?, 'holder-demo-c02-6a', status, starts_at, ends_at
+            FROM leases WHERE lease_id = ?
+        """, (lease_id, room_id, B02_DEMO_LEASE_ID))
+
+    request_id = income_request(client, room=room_id)
+    request = client.get(f"/api/requests/{request_id}", headers=RENTER).json()
+    assert request["data"]["roomId"] == room_id and request["proofStatus"] == "verified"
+    params = {"leaseId": lease_id}
+    assert client.get("/api/payments", params=params, headers=RENTER).json() == {"items": []}
+
+    intent = client.post("/api/payments", headers={**RENTER, "Idempotency-Key": "pay-c02-6a"},
+                         json={"roomId": room_id, "leaseId": lease_id, "requestId": request_id})
+    assert intent.status_code == 201, intent.text
+    response = client.get("/api/payments", params=params, headers=RENTER)
+    assert response.status_code == 200
+    assert response.json() == {"items": [intent.json()]}
+    payment = response.json()["items"][0]
+    assert (payment["roomId"], payment["leaseId"], payment["requestId"]) == (room_id, lease_id, request_id)
+    assert (payment["amountCcd"], payment["amountMicroCcd"], payment["recipient"]) == ("7.22", 7_220_000, RECIPIENT)
+    assert payment["simulation"] and payment["status"] == "pending" and payment["transactionHash"] is None
+    assert error_code(client.get("/api/payments", params=params, headers=OTHER), 404) == "not_found_or_not_owned"
+
+
 def test_payment_reads_and_writes_are_scoped_to_owner(payments):
     client, _, _ = payments
     request_id = income_request(client)

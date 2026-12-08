@@ -2,6 +2,7 @@
 import asyncio
 import ipaddress
 import json
+import logging
 import re
 import uuid
 from collections.abc import Sequence
@@ -10,11 +11,12 @@ from datetime import datetime
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from app.business.facility_time import TIMEZONE_NAME, utc_text
 
 
+logger = logging.getLogger(__name__)
 SKILL = "facility_availability"
 FORK_VERSION = "0.5.23-zrent.d2"
 A2A_TIMEOUT = 8.0
@@ -169,18 +171,27 @@ class CalendarAvailability:
             binding.resource_id for binding in bindings
             if binding.calendar_id in unique_calendars and binding.timezone == TIMEZONE_NAME
         })
-        if not resources or not self.endpoint or (not self.token and self.transport is None):
+        unbound = sorted(results.keys() - set(resources))
+        if unbound:
+            logger.warning("Facility calendar binding unavailable: query_id=%s resources=%s", query_id, unbound)
+        if not resources:
+            return results
+        if not self.endpoint or (not self.token and self.transport is None):
+            reason = "invalid_endpoint" if not self.endpoint else "missing_auth"
+            logger.warning("Facility calendar agent unavailable: query_id=%s reason=%s", query_id, reason)
             return results
 
         headers = {"A2A-Version": "1.0"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
+        stage = "agent_card"
         try:
             async with asyncio.timeout(self.timeout), httpx.AsyncClient(
                 headers=headers, transport=self.transport, trust_env=False, follow_redirects=False,
                 timeout=self.timeout,
             ) as client:
                 await self._check_card(client)
+                stage = "availability"
                 raw = await self._get_availability(client, {
                     "queryId": query_id,
                     "resourceIds": resources,
@@ -190,8 +201,16 @@ class CalendarAvailability:
                     "timezone": TIMEZONE_NAME,
                 })
                 results.update(_coverage(raw, query_id, resources, lower, upper))
-        except (TimeoutError, httpx.HTTPError, ValueError, ValidationError):
-            pass  # Treat upstream errors as unknown without exposing response details.
+        except (TimeoutError, httpx.HTTPError, ValueError) as exc:
+            status_code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            logger.warning(
+                "Facility calendar request failed: query_id=%s stage=%s error_type=%s http_status=%s",
+                query_id, stage, type(exc).__name__, status_code,
+            )
+        else:
+            unknown = [resource for resource in resources if results[resource] is None]
+            if unknown:
+                logger.warning("Facility calendar coverage unavailable: query_id=%s resources=%s", query_id, unknown)
         return results
 
     async def _json(self, client: httpx.AsyncClient, method: str, url: str, **kwargs) -> dict:

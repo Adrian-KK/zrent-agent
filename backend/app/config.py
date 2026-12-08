@@ -49,7 +49,10 @@ class Settings(BaseSettings):
     zrent_income_registry_index: int = Field(default=13117, ge=0)
     zrent_enable_facilities: bool = False
     zrent_facility_calendar_map: str = Field(
-        default="soccer-field-1=c22f48c5008c85be467b3e68ca218b73055b3ec0dfd49039ec0dc0df8b5c6e09@group.calendar.google.com",
+        default=(
+            "soccer-field-1=c22f48c5008c85be467b3e68ca218b73055b3ec0dfd49039ec0dc0df8b5c6e09@group.calendar.google.com,"
+            "gym-pool-1=226ea8ac99017aac7fa942e6f576b78d645943a0b35d87e09b4a602a5d7adfa0@group.calendar.google.com"
+        ),
         repr=False,
     )
     zrent_calendar_agent_url: str = Field(default="http://127.0.0.1:8080/a2a", repr=False)

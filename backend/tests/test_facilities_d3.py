@@ -22,6 +22,7 @@ from app.db.facilities import SOCCER_CALENDAR_ID
 from app.issuer import record_residence
 from app.issuer.residence_status import ResidenceStatus
 from app.main import create_app
+from app.runtime import facility_tools
 from app.trust.badge import AgentBadgeGate
 from app.zk.verifier import VerifierUnavailableError
 from test_facilities_d2 import NOW, SOCCER, URL, FakeCalendar, draft, error, query, run, tool
@@ -48,6 +49,7 @@ RECEIPT_KEYS = {
 def env(tmp_path, monkeypatch):
     clock = SimpleNamespace(now=NOW)
     monkeypatch.setattr(business_service, "_utc_now", lambda: clock.now)
+    monkeypatch.setattr(facility_tools, "_utc_now", lambda: clock.now)
 
     class IssuanceClock(datetime):
         @classmethod
