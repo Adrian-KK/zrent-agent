@@ -1,9 +1,6 @@
 // API client for Concordium Testnet simulation rent payments.
 import { API_BASE, apiCall, S2_USER_ID } from "./requests";
 
-export const DEMO_B02_LEASE_ID = "lease-demo-b02";
-export const DEMO_B02_ROOM_ID = "B02";
-
 export type PaymentStatus = "pending" | "confirmed" | "failed" | "cancelled";
 
 export interface Payment {
@@ -32,7 +29,7 @@ export interface PaymentList {
 
 export interface CreatePaymentInput {
   roomId: string;
-  // Optional: when omitted the backend resolves (or creates a Testnet demo) lease for this renter + room.
+  // Optional: when omitted the backend resolves (or creates a real active lease + occupancy for) this renter + room.
   leaseId?: string;
   requestId: string;
 }

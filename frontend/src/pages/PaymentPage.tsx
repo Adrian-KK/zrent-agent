@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  DEMO_B02_LEASE_ID,
-  DEMO_B02_ROOM_ID,
   cancelPayment,
   createPayment,
   PAYMENTS_DISABLED_DETAIL,
@@ -84,14 +82,7 @@ function rentToCcd(monthlyRent: number): string {
   return (monthlyRent / 1000).toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
 
-// B02 keeps its seeded demo lease. For any other room the lease is left out of the create request:
-// the backend resolves the renter's lease for that room (or a Testnet demo lease) and returns its id.
-function knownLeaseFor(roomId: string): string | null {
-  return roomId === DEMO_B02_ROOM_ID ? DEMO_B02_LEASE_ID : null;
-}
-
-// Prefer a ?requestId= from the URL; otherwise the newest verified pre-check, favouring a room
-// other than the B02 demo when one exists.
+// Prefer a ?requestId= from the URL; otherwise the newest verified pre-check.
 async function findPaymentTarget(urlRequestId: string | null): Promise<PaymentTarget | null> {
   if (urlRequestId) return toTarget(await getRequest(urlRequestId, S2_USER_ID));
   const list = await listRequests(["income_precheck"], 10, S2_USER_ID);
@@ -102,7 +93,7 @@ async function findPaymentTarget(urlRequestId: string | null): Promise<PaymentTa
     const target = detail && toTarget(detail);
     return target && target.verified ? [target] : [];
   });
-  return targets.find((target) => target.roomId !== DEMO_B02_ROOM_ID) ?? targets[0] ?? null;
+  return targets[0] ?? null;
 }
 
 type Availability = PaymentsAvailability["state"] | "loading";
@@ -174,19 +165,7 @@ export function PaymentPage() {
         if (cancelled) return;
         setTarget(found);
         setTargetState("ready");
-        const lease = found ? knownLeaseFor(found.roomId) : null;
-        setLeaseId(lease);
-
-        // B02 demo path: load the existing lease history and resume an active payment.
-        if (avail.state === "enabled" && lease === DEMO_B02_LEASE_ID) {
-          const items = await refreshHistory(lease);
-          if (cancelled) return;
-          const active = items.find((p) => p.status === "confirmed" || p.status === "pending");
-          if (active) {
-            setPayment(active);
-            syncUrlPaymentId(active.paymentId);
-          }
-        }
+        setLeaseId(null);
       } catch (err) {
         if (!cancelled) setError(toNotice(err));
       } finally {
@@ -243,11 +222,9 @@ export function PaymentPage() {
     setWalletNotice(null);
     try {
       const key = stableCreateKey(leaseId, target.roomId, target.requestId, attemptNonce);
-      // Only B02 sends its known lease; other rooms omit leaseId and use the one the backend returns.
+      // No room sends a lease id: the backend resolves/creates the lease and returns its id.
       const created = await createPayment(
-        leaseId
-          ? { roomId: target.roomId, leaseId, requestId: target.requestId }
-          : { roomId: target.roomId, requestId: target.requestId },
+        { roomId: target.roomId, requestId: target.requestId },
         key,
         S2_USER_ID,
       );
