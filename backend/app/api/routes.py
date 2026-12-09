@@ -13,8 +13,10 @@ from app.api.deps import (
 )
 from app.business.contracts import (
     FACILITY_ACTIONS,
+    EmptyRenterActionBody,
     ErrorEnvelope,
     FacilityReference,
+    HistoryClearResult,
     ClaimResidenceIssuanceBody,
     ConfirmOccupancyBody,
     ConsentBody,
@@ -97,6 +99,24 @@ def get_residency_status(
     svc: ZRentService = Depends(get_service),
 ) -> ResidencyStatus:
     return svc.get_residency_status(caller=caller)
+
+
+@router.post("/me/residency/issue")
+def self_issue_residency(
+    body: EmptyRenterActionBody,
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+) -> ResidencyStatus:
+    return svc.self_issue_residency(caller=caller)
+
+
+@router.post("/me/history/clear")
+def clear_own_history(
+    body: EmptyRenterActionBody,
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+) -> HistoryClearResult:
+    return svc.clear_own_history(caller=caller)
 
 
 @router.get("/property/occupancies")

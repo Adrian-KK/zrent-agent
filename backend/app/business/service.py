@@ -24,6 +24,7 @@ from app.business.contracts import (
     FacilityBookingTarget,
     FacilityCancelTarget,
     FacilityRescheduleTarget,
+    HistoryClearResult,
     NextAction,
     OccupancyConfirmation,
     OccupancyLookup,
@@ -3226,6 +3227,154 @@ class ZRentService:
                 confirmedAt=now,
                 credentialIssueId=issue_id,
             )
+
+    def self_issue_residency(self, *, caller: CallerContext) -> ResidencyStatus:
+        if caller.actor_type != "renter":
+            raise DomainError(401, "unauthenticated", "此操作需要租客身份。")
+
+        action = "residency_self_issue"
+        with self.db.write_transaction() as conn:
+            now = _utc_now().isoformat()
+            # A replay of the newest self-issued occupancy takes precedence over older pending leases.
+            occupancy = conn.execute(
+                """
+                SELECT o.occupancy_id, o.version, o.confirmed_at, l.lease_id, l.room_id, l.holder_ref,
+                       (l.status = 'active' AND l.starts_at <= :now AND l.ends_at > :now) AS lease_active,
+                       i.issue_id, op.payload_hash AS saved_hash,
+                       json_extract(op.result_json, '$.expectedVersion') AS expected_version
+                FROM occupancies o
+                JOIN leases l USING (lease_id)
+                LEFT JOIN credential_issues i USING (occupancy_id)
+                LEFT JOIN operations op ON op.principal = :principal AND op.action = :action
+                                       AND op.operation_id = 'self-issue-' || o.occupancy_id
+                WHERE l.user_id = :user_id AND l.property_id = :property_id
+                ORDER BY lease_active DESC, (o.confirmed_at IS NULL OR op.operation_id IS NOT NULL) DESC,
+                         l.starts_at DESC, o.occupancy_id DESC
+                LIMIT 1
+                """,
+                {"user_id": caller.user_id, "property_id": self.catalog.community["id"], "now": now,
+                 "principal": caller.principal, "action": action},
+            ).fetchone()
+            if occupancy is None:
+                raise DomainError(404, "not_found_or_not_owned", "入住记录不存在或无权访问。")
+
+            occupancy_id = occupancy["occupancy_id"]
+            version = occupancy["version"]
+            operation_id = f"self-issue-{occupancy_id}"
+            if occupancy["saved_hash"] is not None:
+                expected_version = occupancy["expected_version"]
+                if expected_version is None:
+                    expected_version = version - int(occupancy["confirmed_at"] is not None)
+                payload_hash = _canonical_hash({"occupancyId": occupancy_id, "expectedVersion": expected_version})
+                if occupancy["saved_hash"] != payload_hash:
+                    raise DomainError(409, "idempotency_conflict", "入住确认与已保存的操作不一致。")
+            elif not occupancy["lease_active"]:
+                raise DomainError(409, "lease_not_active", "租约未生效或已失效，请核对租约后再确认入住。")
+            elif occupancy["confirmed_at"] is None:
+                if self.settings.zrent_enable_payments and not has_confirmed_payment(conn, occupancy["lease_id"]):
+                    raise DomainError(409, "payment_required", "该租约需先完成链上付款确认。")
+
+                new_version = version + 1
+                conn.execute(
+                    "UPDATE occupancies SET version = ?, confirmed_at = ? WHERE occupancy_id = ?",
+                    (new_version, now, occupancy_id),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO credential_issues (issue_id, occupancy_id, holder_ref, status, created_at)
+                    VALUES (?, ?, ?, 'pending_issuance', ?)
+                    """,
+                    (f"issue_{uuid.uuid4().hex[:16]}", occupancy_id, occupancy["holder_ref"], now),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO operations (principal, action, operation_id, payload_hash,
+                                            resource_kind, resource_id, status, created_at, result_json)
+                    VALUES (?, ?, ?, ?, 'occupancy', ?, 'committed', ?, ?)
+                    """,
+                    (caller.principal, action, operation_id,
+                     _canonical_hash({"occupancyId": occupancy_id, "expectedVersion": version}),
+                     occupancy_id, now, json.dumps({"expectedVersion": version})),
+                )
+                write_audit_event(
+                    conn,
+                    trace_id=caller.trace_id,
+                    actor_type="renter",
+                    event_type="renter.residency_self_issued",
+                    outcome="pending_issuance",
+                    operation_id=operation_id,
+                    metadata={"roomId": occupancy["room_id"], "version": new_version},
+                )
+
+        return self.get_residency_status(caller=caller)
+
+    def clear_own_history(self, *, caller: CallerContext) -> HistoryClearResult:
+        if caller.actor_type != "renter":
+            raise DomainError(401, "unauthenticated", "此操作需要租客身份。")
+
+        owner = {"user_id": caller.user_id}
+        deleted: dict[str, int] = {}
+        lease_ids = "SELECT lease_id FROM leases WHERE user_id = :user_id"
+        occupancy_ids = f"SELECT occupancy_id FROM occupancies WHERE lease_id IN ({lease_ids})"
+        request_ids = "SELECT request_id FROM requests WHERE user_id = :user_id"
+        try:
+            with self.db.write_transaction() as conn:
+                payments = conn.execute(
+                    "DELETE FROM payments WHERE user_id = :user_id RETURNING payment_id", owner,
+                ).fetchall()
+                deleted["payments"] = len(payments)
+
+                for table in (
+                    "credential_issuance_replacements", "credential_issuance_dispatches",
+                    "credential_issuance_submissions", "credential_issue_receipts",
+                ):
+                    conn.execute(f"""
+                        DELETE FROM {table} WHERE issue_id IN (
+                            SELECT issue_id FROM credential_issues WHERE occupancy_id IN ({occupancy_ids})
+                        )
+                    """, owner)
+                deleted["credentialIssues"] = conn.execute(
+                    f"DELETE FROM credential_issues WHERE occupancy_id IN ({occupancy_ids})", owner,
+                ).rowcount
+                occupancies = conn.execute(
+                    f"DELETE FROM occupancies WHERE lease_id IN ({lease_ids}) RETURNING occupancy_id", owner,
+                ).fetchall()
+                deleted["occupancies"] = len(occupancies)
+
+                # Request operations must be cleared too so a reused key can create a fresh precheck.
+                deleted["operations"] = conn.execute(f"""
+                    DELETE FROM operations WHERE (resource_kind, resource_id) IN (
+                        SELECT 'payment', value FROM json_each(:payments)
+                        UNION ALL SELECT 'occupancy', value FROM json_each(:occupancies)
+                        UNION ALL SELECT 'lease', lease_id FROM ({lease_ids})
+                        UNION ALL SELECT 'request', request_id FROM ({request_ids})
+                    )
+                """, {
+                    **owner,
+                    "payments": json.dumps([row["payment_id"] for row in payments]),
+                    "occupancies": json.dumps([row["occupancy_id"] for row in occupancies]),
+                }).rowcount
+                deleted["leases"] = conn.execute("DELETE FROM leases WHERE user_id = :user_id", owner).rowcount
+
+                deleted["reviews"] = conn.execute(
+                    f"DELETE FROM reviews WHERE request_id IN ({request_ids})", owner,
+                ).rowcount
+                deleted["reviewDrafts"] = conn.execute(
+                    f"DELETE FROM review_drafts WHERE user_id = :user_id AND request_id IN ({request_ids})", owner,
+                ).rowcount
+                deleted["consents"] = conn.execute(
+                    f"DELETE FROM consents WHERE user_id = :user_id AND request_id IN ({request_ids})", owner,
+                ).rowcount
+                deleted["proofRequests"] = conn.execute(
+                    f"DELETE FROM proof_requests WHERE request_id IN ({request_ids})", owner,
+                ).rowcount
+                deleted["requests"] = conn.execute("DELETE FROM requests WHERE user_id = :user_id", owner).rowcount
+        except sqlite3.IntegrityError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
+                raise
+            raise DomainError(409, "history_in_use", "租赁记录仍有关联业务，无法清空。") from exc
+
+        return HistoryClearResult(deleted=deleted)
 
     def get_residency_status(self, *, caller: CallerContext) -> ResidencyStatus:
         now = _utc_now().isoformat()

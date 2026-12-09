@@ -379,6 +379,15 @@ class ResidencyStatus(BaseModel):
     zoneId: str | None = None
 
 
+class EmptyRenterActionBody(StrictModel):
+    pass
+
+
+class HistoryClearResult(BaseModel):
+    cleared: Literal[True] = True
+    deleted: dict[str, int]
+
+
 class ConsentBody(StrictModel):
     expectedVersion: int = Field(..., ge=1)
     confirmedContentVersion: int | None = Field(default=None, ge=1)
