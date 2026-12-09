@@ -17,6 +17,7 @@ if str(BACKEND_DIR) not in sys.path:
 from app.config import Settings
 from app.db.database import Database
 from app.db.seed_demo_residency import (
+    B02_DEMO_LEASE_ID,
     B02_DEMO_OCCUPANCY_ID,
     B02_DEMO_USER_ID,
     seed_b02_demo_lease,
@@ -110,7 +111,10 @@ def test_property_confirms_b02_and_tenant_reads_issuance_status(tmp_path: Path) 
     property_headers = {**operation, "X-ZRent-Property-Token": property_token}
     before = client.get(residency_path, headers=renter)
     assert before.status_code == 200
-    assert before.json() == {"ok": True, "occupancyStatus": "not_confirmed", "credentialStatus": "not_started"}
+    assert before.json() == {
+        "ok": True, "occupancyStatus": "not_confirmed", "credentialStatus": "not_started",
+        "roomId": None, "roomName": None, "buildingId": None, "zoneId": None,
+    }
 
     assert client.post(confirm_path, headers={**renter, **operation}, json=body).status_code == 403
     binding = client.post(
@@ -148,7 +152,10 @@ def test_property_confirms_b02_and_tenant_reads_issuance_status(tmp_path: Path) 
 
     after = client.get(residency_path, headers=renter)
     assert after.status_code == 200
-    assert after.json() == {"ok": True, "occupancyStatus": "confirmed", "credentialStatus": "pending_issuance"}
+    assert after.json() == {
+        "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "pending_issuance",
+        "roomId": "B02", "roomName": "河畔公寓 · 两居室", "buildingId": "B02", "zoneId": "B",
+    }
     assert client.get(residency_path, headers=runtime).json() == after.json()
     assert client.get(residency_path, headers={"X-ZRent-User-Id": "another-renter"}).json() == before.json()
 
@@ -181,6 +188,7 @@ def test_property_confirms_b02_and_tenant_reads_issuance_status(tmp_path: Path) 
 
     assert client.get(residency_path, headers=renter).json() == {
         "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "issued",
+        "roomId": "B02", "roomName": "河畔公寓 · 两居室", "buildingId": "B02", "zoneId": "B",
     }
     assert client.get(residency_path, headers={"X-ZRent-User-Id": "another-renter"}).json() == before.json()
     with Database(str(db_path)).read() as db:
@@ -196,6 +204,55 @@ def test_property_confirms_b02_and_tenant_reads_issuance_status(tmp_path: Path) 
         assert db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE event_type = 'residence.issuance_recorded'"
         ).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("lease_id,token,status,code", [
+    ("unknown-lease", "lookup-property-test", 404, "not_found_or_not_owned"),
+    (B02_DEMO_LEASE_ID, "wrong-token", 403, "permission_denied"),
+    (None, "lookup-property-test", 422, "invalid_input"),
+    ("", "lookup-property-test", 422, "invalid_input"),
+])
+def test_property_lookup_rejects_unknown_lease_invalid_token_and_empty_input(tmp_path, lease_id, token, status, code):
+    client, _, _ = make_client(tmp_path, property_service_token=SecretStr("lookup-property-test"))
+    service = client.app.state.zrent_service
+    seed_b02_demo_lease(service.db, service.catalog.community["id"])
+    response = client.get(
+        "/api/property/occupancies", params={} if lease_id is None else {"lease_id": lease_id},
+        headers={"X-ZRent-Property-Token": token},
+    )
+    assert response.status_code == status
+    assert response.json()["error"]["code"] == code
+
+
+def test_property_lookup_hides_occupancy_owned_by_another_property(tmp_path):
+    client, _, _ = make_client(tmp_path, property_service_token=SecretStr("lookup-property-test"))
+    service = client.app.state.zrent_service
+    seed_b02_demo_lease(service.db, "other-property")
+    response = client.get(
+        "/api/property/occupancies", params={"lease_id": B02_DEMO_LEASE_ID},
+        headers={"X-ZRent-Property-Token": "lookup-property-test"},
+    )
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found_or_not_owned"
+
+
+def test_confirmed_residency_with_unknown_catalog_room_returns_null_room_fields(tmp_path, monkeypatch):
+    client, _, _ = make_client(tmp_path, property_service_token=SecretStr("lookup-property-test"))
+    service = client.app.state.zrent_service
+    seed_b02_demo_lease(service.db, service.catalog.community["id"])
+    response = client.post(
+        f"/api/property/occupancies/{B02_DEMO_OCCUPANCY_ID}/confirm",
+        headers={"X-ZRent-Property-Token": "lookup-property-test", "Idempotency-Key": "confirm-missing-room"},
+        json={"expectedVersion": 1},
+    )
+    assert response.status_code == 200
+    monkeypatch.delitem(service.catalog.rooms_by_id, "B02")
+    residency = client.get("/api/me/residency", headers={"X-ZRent-User-Id": B02_DEMO_USER_ID})
+    assert residency.status_code == 200
+    assert residency.json() == {
+        "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "pending_issuance",
+        "roomId": None, "roomName": None, "buildingId": None, "zoneId": None,
+    }
 
 
 def test_issuer_reconciles_finalized_residence_and_retries_rejected_submission(

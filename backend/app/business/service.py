@@ -26,6 +26,7 @@ from app.business.contracts import (
     FacilityRescheduleTarget,
     NextAction,
     OccupancyConfirmation,
+    OccupancyLookup,
     OccupancyRevocation,
     ParkingTarget,
     ProofStatus,
@@ -3114,6 +3115,26 @@ class ZRentService:
                 and status.permits_use()
             )
 
+    def lookup_occupancy_by_lease(self, *, caller: PropertyCaller, lease_id: str) -> OccupancyLookup:
+        with self.db.read() as conn:
+            occupancy = conn.execute(
+                """
+                SELECT occupancies.occupancy_id, occupancies.version, occupancies.confirmed_at
+                FROM occupancies
+                JOIN leases USING (lease_id)
+                WHERE occupancies.lease_id = ? AND leases.property_id = ?
+                """,
+                (lease_id, caller.property_id),
+            ).fetchone()
+        if occupancy is None:
+            raise DomainError(404, "not_found_or_not_owned", "入住记录不存在或无权访问。")
+        return OccupancyLookup(
+            occupancyId=occupancy["occupancy_id"],
+            leaseId=lease_id,
+            version=occupancy["version"],
+            confirmedAt=occupancy["confirmed_at"],
+        )
+
     def confirm_occupancy(
         self,
         *,
@@ -3211,7 +3232,7 @@ class ZRentService:
         with self.db.read() as conn:
             row = conn.execute(
                 """
-                SELECT credential_issues.status
+                SELECT credential_issues.status, leases.room_id
                 FROM leases
                 JOIN occupancies USING (lease_id)
                 JOIN credential_issues USING (occupancy_id)
@@ -3225,7 +3246,14 @@ class ZRentService:
             ).fetchone()
         if row is None:
             return ResidencyStatus()
-        return ResidencyStatus(occupancyStatus="confirmed", credentialStatus=row["status"])
+        residency = ResidencyStatus(occupancyStatus="confirmed", credentialStatus=row["status"])
+        room = self.catalog.get_room(row["room_id"])
+        if room is not None:
+            residency.roomId = row["room_id"]
+            residency.roomName = room["name"]
+            residency.buildingId = room["buildingId"]
+            residency.zoneId = room["zoneId"]
+        return residency
 
     # ---------- Internal Write-Unknown Reconciliation ----------
 

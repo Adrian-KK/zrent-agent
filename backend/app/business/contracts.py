@@ -302,6 +302,13 @@ class ConfirmOccupancyBody(StrictModel):
     expectedVersion: int = Field(..., ge=1)
 
 
+class OccupancyLookup(BaseModel):
+    occupancyId: str
+    leaseId: str
+    version: int
+    confirmedAt: str | None
+
+
 class OccupancyConfirmation(BaseModel):
     ok: Literal[True] = True
     occupancyId: str
@@ -366,6 +373,10 @@ class ResidencyStatus(BaseModel):
     ok: Literal[True] = True
     occupancyStatus: Literal["not_confirmed", "confirmed"] = "not_confirmed"
     credentialStatus: Literal["not_started", "pending_issuance", "issued", "revoked"] = "not_started"
+    roomId: str | None = None
+    roomName: str | None = None
+    buildingId: str | None = None
+    zoneId: str | None = None
 
 
 class ConsentBody(StrictModel):

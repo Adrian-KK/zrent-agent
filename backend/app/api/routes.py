@@ -23,6 +23,7 @@ from app.business.contracts import (
     CreateRunBody,
     NextAction,
     OccupancyConfirmation,
+    OccupancyLookup,
     OccupancyRevocation,
     PresentationSubmitBody,
     PublicReviewList,
@@ -96,6 +97,15 @@ def get_residency_status(
     svc: ZRentService = Depends(get_service),
 ) -> ResidencyStatus:
     return svc.get_residency_status(caller=caller)
+
+
+@router.get("/property/occupancies")
+def lookup_occupancy_by_lease(
+    lease_id: Annotated[str, Query(min_length=1)],
+    caller: PropertyCaller = Depends(resolve_property_caller),
+    svc: ZRentService = Depends(get_service),
+) -> OccupancyLookup:
+    return svc.lookup_occupancy_by_lease(caller=caller, lease_id=lease_id)
 
 
 @router.post("/property/occupancies/{occupancy_id}/confirm")

@@ -1,7 +1,7 @@
 """Create and reconcile one-off Concordium Testnet rent payments."""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -135,14 +135,17 @@ class PaymentService:
 
         # Share the monthly payment limit across repeated pre-checks for the same renter and room.
         lease_id = f"lease-payment-demo-{uuid4().hex}"
-        timestamp = now.isoformat()
-        # The demo record has no rental term or occupancy and cannot qualify for residence issuance.
-        return conn.execute(
+        lease = conn.execute(
             """INSERT INTO leases (lease_id, property_id, user_id, room_id, holder_ref, status, starts_at, ends_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *""",
-            (lease_id, property_id, caller.user_id, room_id, lease_id, DEMO_PAYMENT_LEASE_STATUS,
-             timestamp, timestamp),
+               VALUES (?, ?, ?, ?, ?, 'active', ?, ?) RETURNING *""",
+            (lease_id, property_id, caller.user_id, room_id, lease_id,
+             now.isoformat(), (now + timedelta(days=365)).isoformat()),
         ).fetchone()
+        conn.execute(
+            "INSERT INTO occupancies (occupancy_id, lease_id) VALUES (?, ?)",
+            (lease_id.replace("lease-", "occ-", 1), lease_id),
+        )
+        return lease
 
     def create(self, caller: CallerContext, body: CreatePaymentBody, key: str) -> tuple[int, Payment]:
         self._require_enabled()

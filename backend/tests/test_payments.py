@@ -1,10 +1,11 @@
 """Integration coverage for testnet rent payments and the occupancy gate."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from threading import Event
 import time
+from uuid import UUID
 
 import httpx
 import pytest
@@ -166,7 +167,7 @@ def test_creation_uses_server_quote_and_requires_verified_income(payments):
     assert payment["transactionHash"] is None and payment["confirmedAt"] is None
 
 
-def test_c02_6a_precheck_resolves_a_demo_lease_and_creates_an_intent(payments):
+def test_c02_6a_precheck_creates_an_active_lease_and_payment_intent(payments):
     client, _, _ = payments
     room_id = "C02-6A"
     draft_id = income_request(client, room=room_id, verified=False)
@@ -213,9 +214,21 @@ def test_c02_6a_precheck_resolves_a_demo_lease_and_creates_an_intent(payments):
     )
     assert error_code(duplicate, 409) == "payment_already_exists"
     with db.read() as conn:
-        leases = conn.execute("SELECT lease_id, status FROM leases WHERE room_id = ?", (room_id,)).fetchall()
-        assert [tuple(lease) for lease in leases] == [(lease_id, "payment_demo")]
-        assert conn.execute("SELECT 1 FROM occupancies WHERE lease_id = ?", (lease_id,)).fetchone() is None
+        leases = conn.execute("SELECT * FROM leases WHERE room_id = ?", (room_id,)).fetchall()
+        lease, = leases
+        prefix = "lease-payment-demo-"
+        assert lease_id.startswith(prefix)
+        assert UUID(hex=lease_id.removeprefix(prefix)).version == 4
+        assert (lease["lease_id"], lease["holder_ref"], lease["status"]) == (lease_id, lease_id, "active")
+        assert (lease["property_id"], lease["user_id"]) == ("zrent-harbor", B02_DEMO_USER_ID)
+        starts_at = datetime.fromisoformat(lease["starts_at"])
+        assert starts_at == datetime.fromisoformat(payment["createdAt"])
+        assert starts_at.utcoffset() == timedelta(0)
+        assert datetime.fromisoformat(lease["ends_at"]) - starts_at == timedelta(days=365)
+        occupancy = conn.execute(
+            "SELECT occupancy_id, lease_id, version, confirmed_at FROM occupancies WHERE lease_id = ?", (lease_id,),
+        ).fetchone()
+        assert tuple(occupancy) == ("occ-" + lease_id.removeprefix("lease-"), lease_id, 1, None)
 
 
 def test_precheck_without_lease_id_uses_existing_property_lease(payments):
@@ -226,6 +239,31 @@ def test_precheck_without_lease_id_uses_existing_property_lease(payments):
     response = client.post("/api/payments", headers=headers, json=body)
     assert response.status_code == 201
     assert response.json()["leaseId"] == B02_DEMO_LEASE_ID
+
+
+def test_precheck_without_lease_id_leaves_old_demo_lease_as_is(payments):
+    client, _, _ = payments
+    room_id = "C02-6A"
+    lease_id = "lease-payment-demo-legacy"
+    db = client.app.state.zrent_service.db
+    with db.write_transaction() as conn:
+        legacy = conn.execute("""
+            INSERT INTO leases (lease_id, property_id, user_id, room_id, holder_ref, status, starts_at, ends_at)
+            SELECT ?, property_id, user_id, ?, ?, 'payment_demo', starts_at, starts_at
+            FROM leases WHERE lease_id = ? RETURNING *
+        """, (lease_id, room_id, lease_id, B02_DEMO_LEASE_ID)).fetchone()
+
+    request_id = income_request(client, room=room_id)
+    response = client.post(
+        "/api/payments", headers={**RENTER, "Idempotency-Key": "pay-legacy-lease"},
+        json={"roomId": room_id, "requestId": request_id},
+    )
+    assert response.status_code == 201
+    assert response.json()["leaseId"] == lease_id
+    with db.read() as conn:
+        leases = conn.execute("SELECT * FROM leases WHERE room_id = ?", (room_id,)).fetchall()
+        assert [dict(lease) for lease in leases] == [dict(legacy)]
+        assert conn.execute("SELECT 1 FROM occupancies WHERE lease_id = ?", (lease_id,)).fetchone() is None
 
 
 def test_precheck_without_lease_id_cannot_bypass_an_inactive_property_lease(payments):
@@ -340,6 +378,55 @@ def test_final_confirmation_releases_move_in_gate_and_audits_once(payments):
     ]
     assert all(row["operation_id"] == payment["paymentId"] for row in events)
     assert all(json.loads(row["metadata_json"]) == {"roomId": "B02"} for row in events)
+
+
+def test_new_room_payment_to_pending_residence_issuance(payments):
+    client, chain, _ = payments
+    room_id = "A01-3B"
+    with client.app.state.zrent_service.db.read() as conn:
+        assert conn.execute("SELECT 1 FROM leases WHERE room_id = ?", (room_id,)).fetchone() is None
+
+    request_id = income_request(client, room=room_id)
+    intent = client.post(
+        "/api/payments", headers={**RENTER, "Idempotency-Key": "pay-new-room"},
+        json={"roomId": room_id, "requestId": request_id},
+    )
+    assert intent.status_code == 201
+    payment = intent.json()
+    assert payment["status"] == "pending"
+    lease_id = payment["leaseId"]
+    occupancy_id = "occ-" + lease_id.removeprefix("lease-")
+    lookup_path = "/api/property/occupancies"
+    lookup_params = {"lease_id": lease_id}
+    confirm_path = f"{lookup_path}/{occupancy_id}/confirm"
+    confirm_body = {"expectedVersion": 1}
+    initial = client.get(lookup_path, params=lookup_params, headers=PROPERTY)
+    assert initial.status_code == 200
+    assert initial.json() == {"occupancyId": occupancy_id, "leaseId": lease_id, "version": 1, "confirmedAt": None}
+    assert error_code(client.post(confirm_path, headers=PROPERTY, json=confirm_body), 409) == "payment_required"
+
+    payment_path = f"/api/payments/{payment['paymentId']}"
+    chain["result"] = {**final_transfer(payment), "amount": str(payment["amountMicroCcd"])}
+    assert report(client, payment_path).status_code == 202
+    assert wait_until(client, payment_path, "confirmed")["confirmedAt"]
+
+    lookup = client.get(lookup_path, params=lookup_params, headers=PROPERTY)
+    assert lookup.status_code == 200 and lookup.json() == initial.json()
+    confirm = client.post(confirm_path, headers=PROPERTY, json=confirm_body)
+    assert confirm.status_code == 200
+    confirmation = confirm.json()
+    assert confirmation["version"] == 2 and confirmation["confirmedAt"]
+    assert confirmation["credentialIssueId"]
+    updated = client.get(lookup_path, params=lookup_params, headers=PROPERTY)
+    assert updated.status_code == 200
+    assert updated.json() == {**initial.json(), "version": 2, "confirmedAt": confirmation["confirmedAt"]}
+
+    residency = client.get("/api/me/residency", headers=RENTER)
+    assert residency.status_code == 200
+    assert residency.json() == {
+        "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "pending_issuance",
+        "roomId": room_id, "roomName": "林荫公寓 · 一居室", "buildingId": "A01", "zoneId": "A",
+    }
 
 
 @pytest.mark.parametrize("fields,code", [
