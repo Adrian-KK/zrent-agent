@@ -3248,6 +3248,8 @@ class ZRentService:
                 LEFT JOIN operations op ON op.principal = :principal AND op.action = :action
                                        AND op.operation_id = 'self-issue-' || o.occupancy_id
                 WHERE l.user_id = :user_id AND l.property_id = :property_id
+                -- With multiple active leases, this can confirm an older lease when the newest is
+                -- already confirmed. get_residency_status still reports the newest lease.
                 ORDER BY lease_active DESC, (o.confirmed_at IS NULL OR op.operation_id IS NOT NULL) DESC,
                          l.starts_at DESC, o.occupancy_id DESC
                 LIMIT 1
@@ -3319,6 +3321,7 @@ class ZRentService:
         request_ids = "SELECT request_id FROM requests WHERE user_id = :user_id"
         try:
             with self.db.write_transaction() as conn:
+                deleted.update(self._clear_own_facility_history(conn, owner, request_ids, occupancy_ids))
                 payments = conn.execute(
                     "DELETE FROM payments WHERE user_id = :user_id RETURNING payment_id", owner,
                 ).fetchall()
@@ -3375,6 +3378,63 @@ class ZRentService:
             raise DomainError(409, "history_in_use", "租赁记录仍有关联业务，无法清空。") from exc
 
         return HistoryClearResult(deleted=deleted)
+
+    def _clear_own_facility_history(
+        self, conn: sqlite3.Connection, owner: dict[str, str], request_ids: str, occupancy_ids: str,
+    ) -> dict[str, int]:
+        booking_ids = (
+            f"SELECT booking_id FROM facility_bookings WHERE user_id = :user_id AND request_id IN ({request_ids})"
+        )
+        issue_ids = f"SELECT issue_id FROM credential_issues WHERE occupancy_id IN ({occupancy_ids})"
+        owned_residence = f"issue_id IN ({issue_ids}) AND occupancy_id IN ({occupancy_ids})"
+        owned_booking = f"booking_id IN ({booking_ids})"
+        owned_entry = f"user_id = :user_id AND {owned_booking} AND {owned_residence}"
+
+        deleted = {
+            "facilityEntryEvents": conn.execute(f"""
+                DELETE FROM facility_entry_events WHERE {owned_booking} AND entry_challenge_id IN (
+                    SELECT entry_challenge_id FROM facility_entry_challenges WHERE {owned_entry}
+                )
+            """, owner).rowcount,
+            "facilityEntryChallenges": conn.execute(
+                f"DELETE FROM facility_entry_challenges WHERE {owned_entry}", owner,
+            ).rowcount,
+            "facilityCalendarSyncLinks": conn.execute(f"""
+                DELETE FROM facility_calendar_sync_links
+                WHERE request_id IN ({request_ids}) AND {owned_booking}
+            """, owner).rowcount,
+            "facilityBookingResidenceLinks": conn.execute(f"""
+                DELETE FROM facility_booking_residence_links WHERE {owned_booking} AND {owned_residence}
+            """, owner).rowcount,
+            "facilityVerifiedResidenceLinks": conn.execute(f"""
+                DELETE FROM facility_verified_residence_links WHERE user_id = :user_id AND {owned_residence}
+            """, owner).rowcount,
+            "facilityBookingUserSlots": conn.execute(f"""
+                DELETE FROM facility_booking_user_slots WHERE user_id = :user_id AND {owned_booking}
+            """, owner).rowcount,
+        }
+        exclusive = conn.execute(f"""
+            DELETE FROM facility_exclusive_allocations WHERE {owned_booking} RETURNING resource_id, slot_start_utc
+        """, owner).fetchall()
+        capacity = conn.execute(f"""
+            SELECT resource_id, slot_start_utc, booking_id FROM facility_capacity_allocations WHERE {owned_booking}
+        """, owner).fetchall()
+        for resource_id, hour, booking_id in capacity:
+            release_capacity_slot(conn, resource_id=resource_id, slot_start_utc=hour, booking_id=booking_id)
+        deleted["facilityExclusiveAllocations"] = len(exclusive)
+        deleted["facilityCapacityAllocations"] = len(capacity)
+
+        # Delete all of the caller's bookings together to satisfy the self-reference on reschedules.
+        deleted["facilityBookings"] = conn.execute(
+            f"DELETE FROM facility_bookings WHERE user_id = :user_id AND request_id IN ({request_ids})", owner,
+        ).rowcount
+        if exclusive or capacity:
+            # Reconcile shared availability without rewriting other renters' requests during the reset.
+            stamp = utc_text(self.facility_clock())
+            affected_slots = {(row["resource_id"], row["slot_start_utc"]) for row in exclusive + capacity}
+            for resource_id, hour in sorted(affected_slots):
+                queue_projection(conn, resource_id, hour, stamp, refresh_requests=False)
+        return deleted
 
     def get_residency_status(self, *, caller: CallerContext) -> ResidencyStatus:
         now = _utc_now().isoformat()

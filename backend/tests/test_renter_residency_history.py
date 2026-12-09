@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.business.facility_time import utc_text
+from app.business.facility_capacity import claim_capacity_slot, ensure_facility_slot
+from app.db.facility_projection import queue_projection, refresh_request_calendar
 from test_payments import (
     OTHER, RENTER, bound_agent, error_code, final_transfer, income_request, payments, report, wait_until,
 )
@@ -15,10 +16,22 @@ ISSUE = "/api/me/residency/issue"
 CLEAR = "/api/me/history/clear"
 ROOM = "A01-3B"
 RESET_RENTER = {"X-ZRent-User-Id": "reset-renter"}
-EMPTY_COUNTS = {
+RENTAL_COUNTS = {
     "leases": 0, "occupancies": 0, "credentialIssues": 0, "payments": 0, "requests": 0,
     "consents": 0, "proofRequests": 0, "reviewDrafts": 0, "reviews": 0, "operations": 0,
 }
+FACILITY_TABLES = {
+    "facility_bookings": "facilityBookings",
+    "facility_calendar_sync_links": "facilityCalendarSyncLinks",
+    "facility_booking_residence_links": "facilityBookingResidenceLinks",
+    "facility_verified_residence_links": "facilityVerifiedResidenceLinks",
+    "facility_entry_challenges": "facilityEntryChallenges",
+    "facility_entry_events": "facilityEntryEvents",
+    "facility_booking_user_slots": "facilityBookingUserSlots",
+    "facility_exclusive_allocations": "facilityExclusiveAllocations",
+    "facility_capacity_allocations": "facilityCapacityAllocations",
+}
+EMPTY_COUNTS = RENTAL_COUNTS | dict.fromkeys(FACILITY_TABLES.values(), 0)
 
 
 def payment_intent(client, renter, room=ROOM):
@@ -194,7 +207,9 @@ def test_clear_deletes_only_owned_data_and_keeps_audit_and_conversations(payment
 
     response = client.post(CLEAR, headers=RESET_RENTER, json={})
     assert response.status_code == 200, response.text
-    assert response.json() == {"cleared": True, "deleted": dict.fromkeys(EMPTY_COUNTS, 1) | {"operations": 5}}
+    assert response.json() == {
+        "cleared": True, "deleted": EMPTY_COUNTS | dict.fromkeys(RENTAL_COUNTS, 1) | {"operations": 5},
+    }
     with db.read() as conn:
         owned_rows = [
             ("leases", "lease_id", a_payment["leaseId"], b_payment["leaseId"]),
@@ -242,20 +257,119 @@ def test_clear_then_rerent_same_room_with_same_idempotency_keys(payments):
         assert [tuple(row) for row in rows] == [(new["leaseId"], occupancy_id(new), 1, None)]
 
 
-def test_clear_rolls_back_when_a_facility_record_references_residency(payments):
-    client, _, _ = payments
-    payment, issue_id = seed_renter_history(client, RESET_RENTER, ROOM)
+def seed_facility_history(client, renter, payment, issue_id, *, facility="soccer"):
+    user_id = renter["X-ZRent-User-Id"]
+    request_id, booking_id = f"facility-request-{user_id}", f"booking-{user_id}"
+    occ_id = occupancy_id(payment)
+    terminal_id, parent_id, challenge_id = f"terminal-{facility}", f"terminal-use-{user_id}", f"entry-{user_id}"
+    start = "2026-12-04T15:00:00.000Z"
+    end = "2026-12-04T16:00:00.000Z"
+    expires = "2026-12-04T15:01:00.000Z"
     db = client.app.state.zrent_service.db
     with db.write_transaction() as conn:
+        resource = conn.execute("SELECT * FROM facility_resources WHERE facility_id = ?", (facility,)).fetchone()
+        resource_id = resource["resource_id"]
+        conn.execute("""
+            INSERT INTO requests (request_id, user_id, agent_profile_id, action, target_json, policy_snapshot_json,
+                                  version, proof_status, business_status, wait_reason, next_action,
+                                  expires_at, created_at, updated_at)
+            SELECT ?, user_id, agent_profile_id, 'facility_booking', '{}', '{}', version, proof_status,
+                   'confirmed', wait_reason, next_action, expires_at, created_at, updated_at
+            FROM requests WHERE request_id = ?
+        """, (request_id, payment["requestId"]))
+        conn.execute("""
+            INSERT INTO facility_bookings (booking_id, request_id, user_id, facility_id, selected_resource_id,
+                atomic_resource_ids_json, start_utc, end_utc, timezone, status, quantity, version, rule_version,
+                created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'America/New_York', 'confirmed', 1, 1, 1, ?, ?)
+        """, (booking_id, request_id, user_id, facility, resource_id, json.dumps([resource_id]), start, end,
+              start, start))
+        conn.execute("INSERT INTO facility_booking_user_slots VALUES (?, ?, ?, ?)",
+                     (user_id, facility, start, booking_id))
+        conn.execute("INSERT INTO facility_booking_residence_links VALUES (?, ?, ?, ?)",
+                     (booking_id, issue_id, occ_id, start))
         conn.execute("""
             INSERT INTO facility_verified_residence_links
                 (issue_id, occupancy_id, user_id, occupancy_version, validated_at) VALUES (?, ?, ?, 2, ?)
-        """, (issue_id, occupancy_id(payment), RESET_RENTER["X-ZRent-User-Id"], utc_text(datetime.now(timezone.utc))))
-    assert error_code(client.post(CLEAR, headers=RESET_RENTER, json={}), 409) == "history_in_use"
+        """, (issue_id, occ_id, user_id, start))
+        if resource["kind"] == "capacity":
+            claim_capacity_slot(conn, resource_id=resource_id, slot_start_utc=start, booking_id=booking_id,
+                                capacity=resource["capacity"], current_rule_version=1, frozen_rule_version=1)
+        else:
+            ensure_facility_slot(conn, resource_id, start)
+            conn.execute("INSERT INTO facility_exclusive_allocations VALUES (?, ?, ?)",
+                         (resource_id, start, booking_id))
+        queue_projection(conn, resource_id, start, start, request_id=request_id, bookings=((booking_id, 1),))
+        refresh_request_calendar(conn, request_id, start)
+
+        conn.execute("INSERT INTO facility_passkey_accounts VALUES (?, 'test.invalid', randomblob(32))", (user_id,))
+        conn.execute("INSERT OR IGNORE INTO facility_access_terminals VALUES (?, ?, 1, 1)", (terminal_id, facility))
+        conn.execute("""
+            INSERT INTO facility_terminal_challenges (terminal_challenge_id, terminal_id, facility_id,
+                term_version, nonce_digest, nonce_key_version, created_at, expires_at, consumed_at)
+            VALUES (?, ?, ?, 1, ?, 'fixture', ?, ?, ?)
+        """, (parent_id, terminal_id, facility, parent_id, start, expires, start))
+        conn.execute("""
+            INSERT INTO facility_entry_challenges (entry_challenge_id, terminal_challenge_id, booking_id,
+                booking_version, user_id, rp_id, origin, passkey_ids_json, issue_id, occupancy_id,
+                occupancy_version, challenge_digest, challenge_key_version, created_at, expires_at, consumed_at)
+            VALUES (?, ?, ?, 1, ?, 'test.invalid', 'https://test.invalid', '[]', ?, ?, 2, ?, 'fixture', ?, ?, ?)
+        """, (challenge_id, parent_id, booking_id, user_id, issue_id, occ_id, challenge_id, start, expires, start))
+        conn.execute("""
+            INSERT INTO facility_entry_events (entry_event_id, terminal_challenge_id, entry_challenge_id,
+                booking_id, booking_version, facility_id, start_utc, end_utc, decided_at, outcome)
+            VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, 'allowed')
+        """, (f"event-{user_id}", parent_id, challenge_id, booking_id, facility, start, end, start))
+
+
+def test_clear_deletes_facility_booking_and_its_residency_history(payments):
+    client, _, _ = payments
+    payment, issue_id = seed_renter_history(client, RESET_RENTER, ROOM)
+    seed_facility_history(client, RESET_RENTER, payment, issue_id)
+
+    response = client.post(CLEAR, headers=RESET_RENTER, json={})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"cleared": True, "deleted": (
+        dict.fromkeys(EMPTY_COUNTS, 1) | {"operations": 5, "requests": 2, "facilityCapacityAllocations": 0}
+    )}
+    db = client.app.state.zrent_service.db
     with db.read() as conn:
-        assert conn.execute("SELECT 1 FROM payments WHERE payment_id = ?", (payment["paymentId"],)).fetchone()
-        assert conn.execute("SELECT 1 FROM credential_issue_receipts WHERE issue_id = ?", (issue_id,)).fetchone()
-        assert conn.execute("SELECT 1 FROM facility_verified_residence_links WHERE issue_id = ?", (issue_id,)).fetchone()
+        for table in (*FACILITY_TABLES, "payments", "requests", "credential_issues", "credential_issue_receipts"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
+        assert conn.execute("SELECT 1 FROM leases WHERE lease_id = ?", (payment["leaseId"],)).fetchone() is None
+        assert conn.execute("SELECT 1 FROM occupancies WHERE occupancy_id = ?",
+                            (occupancy_id(payment),)).fetchone() is None
+        assert conn.execute("SELECT COUNT(*) FROM facility_access_terminals").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM facility_passkey_accounts").fetchone()[0] == 1
+        assert conn.execute("SELECT desired_version FROM facility_calendar_projections").fetchone()[0] == 2
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_clear_preserves_other_renters_facility_history_and_shared_capacity(payments):
+    client, _, _ = payments
+    db = client.app.state.zrent_service.db
+    b_payment, b_issue = seed_renter_history(client, OTHER, "C02-6A")
+    seed_facility_history(client, OTHER, b_payment, b_issue, facility="gym")
+    tables = (
+        *FACILITY_TABLES, "facility_capacity_slots", "leases", "occupancies", "payments", "requests", "consents",
+        "proof_requests", "review_drafts", "reviews", "operations", "credential_issues", "credential_issue_receipts",
+        "credential_issuance_submissions", "credential_issuance_dispatches", "credential_issuance_replacements",
+    )
+    with db.read() as conn:
+        before = {table: {tuple(row) for row in conn.execute(f"SELECT * FROM {table}")} for table in tables}
+
+    a_payment, a_issue = seed_renter_history(client, RESET_RENTER, ROOM)
+    seed_facility_history(client, RESET_RENTER, a_payment, a_issue, facility="gym")
+    with db.read() as conn:
+        assert conn.execute("SELECT reserved FROM facility_capacity_slots").fetchone()[0] == 2
+
+    response = client.post(CLEAR, headers=RESET_RENTER, json={})
+    assert response.status_code == 200, response.text
+    assert response.json()["deleted"]["facilityCapacityAllocations"] == 1
+    with db.read() as conn:
+        for table in tables:
+            assert {tuple(row) for row in conn.execute(f"SELECT * FROM {table}")} == before[table], table
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
 def test_clear_empty_history(payments):

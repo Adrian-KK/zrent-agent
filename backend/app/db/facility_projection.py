@@ -8,7 +8,7 @@ from collections.abc import Sequence
 def queue_projection(
     conn: sqlite3.Connection, resource_id: str, hour: str, stamp: str, *,
     request_id: str | None = None, bookings: Sequence[tuple[str, int]] = (),
-    repair: bool = False,
+    repair: bool = False, refresh_requests: bool = True,
 ) -> None:
     if repair and conn.execute("""
         SELECT 1 FROM facility_calendar_projections p
@@ -41,7 +41,8 @@ def queue_projection(
         ) VALUES (?, ?, ?, ?, ?, ?)
     """, [(request_id, resource_id, hour, version, booking, booking_version)
           for booking, booking_version in bookings])
-    refresh_linked_requests(conn, (resource_id, hour), stamp, excluding=request_id)
+    if refresh_requests:
+        refresh_linked_requests(conn, (resource_id, hour), stamp, excluding=request_id)
 
 
 LATEST_REQUEST_LINK = """
