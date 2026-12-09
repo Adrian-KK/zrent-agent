@@ -410,11 +410,26 @@ export function PaymentPage() {
           <span className={styles.status}>租客：{S2_USER_ID}</span>
         </header>
 
-        <h2 className={styles.title}>首月租金测试付款</h2>
-        <p className={styles.subtitle}>
-          房源和金额根据你已通过的收入预检自动带出。演示换算：<strong>1 CCD = $1,000</strong>，最终金额以服务端报价为准。
-          付款金额和账户在测试网上公开；收入与居住信息仍通过零知识证明保密。
-        </p>
+        {payment ? (
+          // Once a payment exists the payment card below owns room and amount; keep only a one-line summary here.
+          <details className={styles.details}>
+            <summary>
+              房源 {target?.roomId ?? payment.roomId} · {payment.amountCcd} CCD · {target?.verified === false ? "预检未通过" : "预检已通过"}
+            </summary>
+            <p className={styles.subtitle}>
+              房源和金额根据你已通过的收入预检自动带出。演示换算：<strong>1 CCD = $1,000</strong>，最终金额以服务端报价为准。
+              付款金额和账户在测试网上公开；收入与居住信息仍通过零知识证明保密。
+            </p>
+          </details>
+        ) : (
+          <>
+            <h2 className={styles.title}>首月租金测试付款</h2>
+            <p className={styles.subtitle}>
+              房源和金额根据你已通过的收入预检自动带出。演示换算：<strong>1 CCD = $1,000</strong>，最终金额以服务端报价为准。
+              付款金额和账户在测试网上公开；收入与居住信息仍通过零知识证明保密。
+            </p>
+          </>
+        )}
 
         {!payment && loading && <p className={styles.subtitle} role="status">正在读取收入预检和付款状态…</p>}
 
@@ -499,27 +514,6 @@ export function PaymentPage() {
           </header>
 
           <h2 className={styles.title}>{payment.amountCcd} 测试网 CCD</h2>
-          <p className={styles.subtitle}>
-            金额由服务端报价。付款时会打开你的 Concordium 浏览器钱包，由你本人核对并签名，ZRent 不会代你转账。
-          </p>
-
-          <dl className={styles.rows}>
-            <div>
-              <dt>收款方</dt>
-              <dd>物业收款账户</dd>
-            </div>
-            <div>
-              <dt>付款备注</dt>
-              <dd className={styles.mono}>{payment.memo}</dd>
-            </div>
-            {payment.confirmedAt && (
-              <div>
-                <dt>确认时间</dt>
-                <dd>{formatDateTime(payment.confirmedAt)}</dd>
-              </div>
-            )}
-          </dl>
-
           {payment.status === "pending" && !payment.transactionHash && (
             <>
               <div className={styles.bannerWaiting} role="status">
@@ -600,6 +594,7 @@ export function PaymentPage() {
           {payment.status === "pending" && payment.transactionHash && (
             <div className={styles.bannerWaiting} role="status">
               <strong>校验中：正在测试网上核对这笔转账</strong>
+              <VerifyingElapsed key={payment.transactionHash} transactionHash={payment.transactionHash} />
               <span>
                 交易已提交。系统正在确认转账已上链、收款方和金额都对得上，页面每 3 秒自动刷新。
                 请不要再转第二笔。
@@ -670,6 +665,27 @@ export function PaymentPage() {
               </div>
             </>
           )}
+
+          <p className={styles.subtitle} style={{ marginTop: 16 }}>
+            金额由服务端报价。付款时会打开你的 Concordium 浏览器钱包，由你本人核对并签名，ZRent 不会代你转账。
+          </p>
+
+          <dl className={styles.rows}>
+            <div>
+              <dt>收款方</dt>
+              <dd>物业收款账户</dd>
+            </div>
+            <div>
+              <dt>付款备注</dt>
+              <dd className={styles.mono}>{payment.memo}</dd>
+            </div>
+            {payment.confirmedAt && (
+              <div>
+                <dt>确认时间</dt>
+                <dd>{formatDateTime(payment.confirmedAt)}</dd>
+              </div>
+            )}
+          </dl>
 
           <details className={styles.details}>
             <summary>技术详情</summary>
@@ -756,6 +772,38 @@ export function PaymentPage() {
         </section>
       )}
     </div>
+  );
+}
+
+// Display-only waiting indicator: counts seconds since verification started (kept per transaction in
+// sessionStorage so a reload does not reset it). It does not touch polling or the success/failure decision.
+function VerifyingElapsed({ transactionHash }: { transactionHash: string }) {
+  const [startedAt] = useState(() => {
+    const key = `zrent:payment:verify-start:${transactionHash}`;
+    try {
+      const saved = Number(sessionStorage.getItem(key));
+      if (saved > 0) return saved;
+      const now = Date.now();
+      sessionStorage.setItem(key, String(now));
+      return now;
+    } catch {
+      return Date.now();
+    }
+  });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  return (
+    <>
+      <span className={styles.verifyProgress}>
+        <span className={styles.verifyBar} aria-hidden="true"><i /></span>
+        <span aria-live="off">已等待 {seconds} 秒</span>
+      </span>
+      {seconds > 60 && <span><strong>仍在等待区块确认，属于正常情况，请勿再转。</strong></span>}
+    </>
   );
 }
 

@@ -1,13 +1,13 @@
 // Seven-step renter journey. Every lock/unlock is derived from backend-verified records and the
 // payments switch; nothing here hardcodes which step is reachable.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DEMO_B02_LEASE_ID, getPaymentsAvailability, listPayments } from "../api/payments";
 import { listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
 import { getResidency, type Residency } from "../api/residency";
 import styles from "./Workspace.module.css";
 
-type StepState = "done" | "current" | "locked" | "unknown";
-interface Step { label: string; href: string; state: StepState; hint: string }
+export type StepState = "done" | "current" | "locked" | "unknown";
+export interface Step { label: string; href: string; state: StepState; hint: string }
 
 const verified = (item: RequestSummary) => item.proofStatus === "verified";
 const finished = (item: RequestSummary) =>
@@ -57,7 +57,9 @@ function buildSteps(f: Facts): Step[] {
 
 const stateLabel: Record<StepState, string> = { done: "已完成", current: "可办理", locked: "未解锁", unknown: "状态未知" };
 
-export function JourneyProgress({ refresh = 0 }: { refresh?: number }) {
+// Loads the facts once per refresh and derives the seven steps; shared by the progress bar and the
+// overview's "next step" card so both always agree.
+export function useJourneySteps(refresh = 0): Step[] {
   const [facts, setFacts] = useState<Facts>({ requests: null, residency: null, payments: "unknown", paymentConfirmed: false });
 
   useEffect(() => {
@@ -79,32 +81,76 @@ export function JourneyProgress({ refresh = 0 }: { refresh?: number }) {
     return () => controller.abort();
   }, [refresh]);
 
-  const steps = buildSteps(facts);
+  return buildSteps(facts);
+}
+
+// Index of the step a sub-page (?view=…) belongs to. Residency covers steps 3 and 4: pick the first
+// of them that is not done yet, otherwise the last.
+function viewStepIndex(steps: Step[], view: string): number {
+  const matches = steps.flatMap((step, index) => (step.href === `/status?view=${view}` ? [index] : []));
+  if (!matches.length) return -1;
+  return matches.find((index) => steps[index].state !== "done") ?? matches[matches.length - 1];
+}
+
+// Full bar on the overview; on a sub-page (view set) it shrinks to a one-line breadcrumb that expands.
+export function JourneyProgress({ steps, view }: { steps: Step[]; view?: string }) {
+  const list = useRef<HTMLOListElement>(null);
   const doneCount = steps.filter((step) => step.state === "done").length;
   const currentIndex = steps.findIndex((step) => step.state !== "done");
+  const viewIndex = view ? viewStepIndex(steps, view) : -1;
+  const [open, setOpen] = useState(false);
+
+  // When the row scrolls horizontally (narrow screens), bring the current step into view without
+  // moving the page vertically.
+  useLayoutEffect(() => {
+    const ol = list.current;
+    if (!ol || ol.scrollWidth <= ol.clientWidth) return;
+    const item = ol.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!item) return;
+    ol.scrollLeft = Math.max(0, item.offsetLeft - (ol.clientWidth - item.offsetWidth) / 2);
+  }, [currentIndex, open]);
+
+  const items = (
+    <ol ref={list}>
+      {steps.map((step, index) => (
+        <li key={step.label} data-state={step.state} aria-current={index === currentIndex ? "step" : undefined}>
+          {step.state === "locked" ? (
+            <span className={styles.journeyStep} title={step.hint}>
+              <b aria-hidden="true">{index + 1}</b>{step.label}
+              <small>{stateLabel[step.state]} · {step.hint}</small>
+            </span>
+          ) : (
+            <a className={styles.journeyStep} href={step.href} title={step.hint}>
+              <b aria-hidden="true">{step.state === "done" ? "✓" : index + 1}</b>{step.label}
+              <small>{stateLabel[step.state]}{step.state === "done" ? "" : " · " + step.hint}</small>
+            </a>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+
+  if (view && viewIndex >= 0) {
+    const step = steps[viewIndex];
+    return (
+      <nav className={`${styles.journey} ${styles.journeyCrumb}`} aria-label="租住全流程进度">
+        <button type="button" className={styles.journeyCrumbToggle} aria-expanded={open}
+          aria-controls="journey-steps" onClick={() => setOpen((value) => !value)}>
+          租住流程 {viewIndex + 1}/{steps.length} · {step.label}
+          <small>{stateLabel[step.state]} · 已完成 {doneCount}/{steps.length}</small>
+          <span aria-hidden="true">›</span>
+        </button>
+        <div id="journey-steps" hidden={!open}>{items}</div>
+      </nav>
+    );
+  }
 
   return (
     <nav className={styles.journey} aria-label="租住全流程进度">
       <p className={styles.journeySummary}>
         租住流程 · 已完成 {doneCount} / {steps.length} 步
       </p>
-      <ol>
-        {steps.map((step, index) => (
-          <li key={step.label} data-state={step.state} aria-current={index === currentIndex ? "step" : undefined}>
-            {step.state === "locked" ? (
-              <span className={styles.journeyStep} title={step.hint}>
-                <b aria-hidden="true">{index + 1}</b>{step.label}
-                <small>{stateLabel[step.state]} · {step.hint}</small>
-              </span>
-            ) : (
-              <a className={styles.journeyStep} href={step.href} title={step.hint}>
-                <b aria-hidden="true">{step.state === "done" ? "✓" : index + 1}</b>{step.label}
-                <small>{stateLabel[step.state]}{step.state === "done" ? "" : " · " + step.hint}</small>
-              </a>
-            )}
-          </li>
-        ))}
-      </ol>
+      {items}
     </nav>
   );
 }

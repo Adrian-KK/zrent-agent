@@ -9,7 +9,7 @@ import {
   listPayments,
   type PaymentStatus,
 } from "../api/payments";
-import { JourneyProgress } from "../components/JourneyProgress";
+import { JourneyProgress, useJourneySteps } from "../components/JourneyProgress";
 import { RequestRecord } from "../components/RequestRecord";
 import styles from "../components/Workspace.module.css";
 
@@ -33,7 +33,9 @@ function moveCardLight(event: PointerEvent<HTMLElement>) {
   card.style.setProperty("--light-y", `${event.clientY - bounds.top}px`);
 }
 
-export function StatusPage({ detail, title = "办理进度" }: { detail?: ReactNode; title?: string }) {
+interface OverviewCard { key: string; href: string; title: string; status: string; detail?: string; action: string }
+
+export function StatusPage({ detail, title = "办理进度", view }: { detail?: ReactNode; title?: string; view?: string }) {
   const [requests, setRequests] = useState<RequestSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -44,6 +46,7 @@ export function StatusPage({ detail, title = "办理进度" }: { detail?: ReactN
   const [payment, setPayment] = useState("正在读取付款…");
   const [paymentsDisabled, setPaymentsDisabled] = useState(false);
   const pageEpoch = useRef(0);
+  const steps = useJourneySteps(refresh);
 
   useEffect(() => {
     const epoch = ++pageEpoch.current;
@@ -99,6 +102,27 @@ export function StatusPage({ detail, title = "办理进度" }: { detail?: ReactN
     }
   }
 
+  // Overview cards. The "next step" is the first journey step that is not done; it is promoted to the
+  // primary card only when its state is known (current or locked), never guessed while loading.
+  const cards: OverviewCard[] = [
+    { key: "precheck", href: "/status?view=precheck", title: "收入预检", status: "在对话里发起，钱包出证", action: "去做收入预检 →" },
+    {
+      key: "payment", href: "/status?view=payment", title: "租金付款", status: payment,
+      detail: paymentsDisabled ? PAYMENTS_DISABLED_DETAIL : undefined,
+      action: paymentsDisabled ? "查看付款说明 →" : "前往付款 →",
+    },
+    { key: "residency", href: "/status?view=residency", title: "入住凭证", status: residency, action: "查看凭证 →" },
+    { key: "parking", href: "/status?view=parking", title: "居民停车", status: "办理停车资格", action: "办理停车 →" },
+    { key: "reviews", href: "/status?view=reviews", title: "匿名评价", status: "查看住户评价", action: "去评价 →" },
+    { key: "facility", href: "/", title: "设施预订", status: "在对话里预订", action: "去对话预订 →" },
+  ];
+  const nextIndex = steps.findIndex((step) => step.state !== "done");
+  const nextStep = nextIndex >= 0 && (steps[nextIndex].state === "current" || steps[nextIndex].state === "locked")
+    ? steps[nextIndex] : null;
+  const nextCard = nextStep ? cards.find((card) => card.href === nextStep.href) ?? null : null;
+  const secondaryAccount = cards.filter((card) => (card.key === "payment" || card.key === "residency") && card !== nextCard);
+  const secondaryServices = cards.filter((card) => (card.key === "parking" || card.key === "reviews") && card !== nextCard);
+
   return (
     <section className={styles.workspace} aria-label={title}>
       <header className={styles.workspaceHeader}>
@@ -107,22 +131,31 @@ export function StatusPage({ detail, title = "办理进度" }: { detail?: ReactN
           ? <a href="/status" className={styles.textAction}>返回办理概览</a>
           : <button type="button" className={styles.secondary} onClick={() => setRefresh((count) => count + 1)} disabled={loading}>刷新</button>}
       </header>
-      <JourneyProgress refresh={refresh} />
+      <JourneyProgress steps={steps} view={view} />
       {detail ?? (
         <div className={styles.overview}>
-          <section className={styles.accountOverview} aria-label="付款与入住进展" onPointerMove={moveCardLight}>
-            <a href="/status?view=payment">
-              <span className={styles.summaryLabel}>租金付款</span>
-              <strong>{payment}</strong>
-              {paymentsDisabled && <span className={styles.summaryLabel}>{PAYMENTS_DISABLED_DETAIL}</span>}
-              <span className={styles.summaryAction}>{paymentsDisabled ? "查看付款说明 →" : "前往付款 →"}</span>
+          {nextCard && (
+            <a href={nextCard.href} className={styles.nextCard} onPointerMove={moveCardLight}>
+              <span className={styles.nextLabel}>下一步 · 第 {nextIndex + 1}/{steps.length} 步</span>
+              <strong>{nextStep?.label ?? nextCard.title}</strong>
+              <span>{nextCard.status}</span>
+              {nextCard.detail && <span>{nextCard.detail}</span>}
+              <span className={styles.nextButton}>{nextCard.action}</span>
             </a>
-            <a href="/status?view=residency">
-              <span className={styles.summaryLabel}>入住凭证</span>
-              <strong>{residency}</strong>
-              <span className={styles.summaryAction}>查看凭证 →</span>
-            </a>
-          </section>
+          )}
+          {secondaryAccount.length > 0 && (
+            <section className={styles.accountOverview} aria-label="付款与入住进展" onPointerMove={moveCardLight}
+              data-secondary={!!nextCard}>
+              {secondaryAccount.map((card) => (
+                <a key={card.key} href={card.href}>
+                  <span className={styles.summaryLabel}>{card.title}</span>
+                  <strong>{card.status}</strong>
+                  {card.detail && <span className={styles.summaryLabel}>{card.detail}</span>}
+                  <span className={styles.summaryAction}>{card.action}</span>
+                </a>
+              ))}
+            </section>
+          )}
           <section className={styles.ledger} aria-labelledby="request-history-title">
             <header className={styles.asideHeader}><h2 id="request-history-title">申请历史</h2></header>
             {error && <p className={styles.feedback} role="alert">暂时无法读取申请历史。{" "}
@@ -138,8 +171,7 @@ export function StatusPage({ detail, title = "办理进度" }: { detail?: ReactN
           <section aria-labelledby="manage-title" className={styles.residentServices}>
             <h2 id="manage-title">住户服务</h2>
             <nav aria-labelledby="manage-title" onPointerMove={moveCardLight}>
-              <a href="/status?view=parking">居民停车<span>办理停车资格</span></a>
-              <a href="/status?view=reviews">匿名评价<span>查看住户评价</span></a>
+              {secondaryServices.map((card) => <a key={card.key} href={card.href}>{card.title}<span>{card.status}</span></a>)}
             </nav>
           </section>
         </div>

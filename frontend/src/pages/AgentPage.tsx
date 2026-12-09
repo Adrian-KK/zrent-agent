@@ -81,6 +81,7 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
   const detailOpen = !!detail;
   const [initialSession] = useState(restoreSession);
   const session = useRef<SavedSession | null>(initialSession);
+  const [startStepsOpen, setStartStepsOpen] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [recent, setRecent] = useState<RequestSummary[]>([]);
   const [recentError, setRecentError] = useState(false);
@@ -381,7 +382,12 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
                   ZRent 帮你在 ZRent Harbor 办完租房全流程：租房收入预检、首月付款、搬入、居住凭证、居民停车、匿名评价和设施预订。
                   收入和居住信息通过零知识证明核验，不会交出原始资料。
                 </p>
-                <ol className={styles.startSteps} aria-label="入门三步">
+                {/* Phones (≤760px) fold the three steps into one line so prompts and the composer stay on screen. */}
+                <button type="button" className={styles.startStepsToggle} aria-expanded={startStepsOpen}
+                  aria-controls="start-steps" onClick={() => setStartStepsOpen((open) => !open)}>
+                  三步办完租房 <span aria-hidden="true">›</span>
+                </button>
+                <ol id="start-steps" className={styles.startSteps} aria-label="入门三步" data-open={startStepsOpen}>
                   {startSteps.map((step, index) => (
                     <li key={step.title}>
                       <b aria-hidden="true">{index + 1}</b>

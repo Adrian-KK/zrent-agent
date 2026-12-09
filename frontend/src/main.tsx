@@ -195,7 +195,7 @@ function App() {
         <main ref={main} className={styles.main}>
           <AgentPage active={!showStatus && !notFound} detail={detail} requestRevision={requestRevision}
             historyHost={historyHost} onOpenChat={openChat} />
-          {showStatus && <StatusPage detail={statusDetail} title={pageTitle} />}
+          {showStatus && <StatusPage detail={statusDetail} title={pageTitle} view={statusDetail ? service?.id : undefined} />}
           {notFound && <NotFound />}
         </main>
       </div>

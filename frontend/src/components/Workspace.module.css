@@ -410,7 +410,8 @@
 .overview { display: grid; gap: 32px; padding-block: 24px 8px; }
 .accountOverview {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: linear-gradient(115deg, var(--soft), var(--paper) 72%);
@@ -453,7 +454,8 @@
 .residentServices a span { color: var(--accent); font-size: .8125rem; font-weight: 400; }
 @media (max-width: 620px) {
   .overview { gap: 24px; }
-  .accountOverview, .residentServices nav { grid-template-columns: minmax(0, 1fr); }
+  .accountOverview { grid-auto-flow: row; }
+  .residentServices nav { grid-template-columns: minmax(0, 1fr); }
   .accountOverview a + a { border-inline-start: 0; border-top: 1px solid var(--line-strong); }
 }
 
@@ -473,6 +475,28 @@
 .accountOverview a:focus-visible::before, .residentServices a:focus-visible::before { opacity: 1; }
 @media (hover: hover) { .accountOverview a:hover::before, .residentServices a:hover::before { opacity: 1; } }
 .summaryAction { justify-self: start; }
+
+/* Overview: the next step (derived from journey progress) is the one dark primary card; the rest step down. */
+.nextCard {
+  position: relative; isolation: isolate; display: grid; gap: 8px; padding: clamp(18px, 3vw, 32px);
+  border-radius: 14px; background: var(--action); color: var(--surface); text-decoration: none;
+}
+.nextCard::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; opacity: 0;
+  background: radial-gradient(circle at var(--light-x, 50%) var(--light-y, 50%), color-mix(in srgb, var(--gold) 30%, transparent), transparent 220px);
+  transition: opacity var(--duration) var(--ease-out);
+}
+.nextCard:focus-visible::before { opacity: 1; }
+@media (hover: hover) { .nextCard:hover::before { opacity: 1; } }
+.nextCard strong { font-size: clamp(1.25rem, 2.4vw, 1.7rem); line-height: 1.3; overflow-wrap: anywhere; }
+.nextCard > span { line-height: 1.5; opacity: .88; overflow-wrap: anywhere; }
+.nextCard > .nextLabel { color: var(--gold); font-size: .85rem; font-weight: 600; opacity: 1; }
+.nextCard > .nextButton {
+  justify-self: start; display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; padding: 0 18px;
+  border-radius: 999px; background: var(--gold); color: var(--action); font-weight: 650; opacity: 1;
+}
+.accountOverview[data-secondary="true"] { background: var(--paper); }
+.accountOverview[data-secondary="true"] strong { font-size: 1rem; }
 
 /* Three-dot waiting feedback inspired by LeiBox Dot Working Indicator. */
 .agentWaiting {
@@ -693,6 +717,7 @@
 .startSteps b { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--action); color: var(--gold); font-size: .8rem; }
 .startSteps span { display: grid; gap: 3px; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
 .startSteps strong { color: var(--ink); font-size: .9rem; }
+.startStepsToggle { display: none; }
 .promptsTitle { margin: 0 0 4px; font-size: .95rem; font-weight: 600; }
 .charCount { margin: 6px 0 0; color: var(--muted); font-size: .75rem; }
 .charCount[data-over="true"] { color: var(--danger); font-weight: 600; }
@@ -717,7 +742,7 @@
 /* Seven-step journey progress. */
 .journey { margin: 16px 0 4px; }
 .journeySummary { margin: 0 0 8px; color: var(--muted); font-size: .8125rem; }
-.journey ol { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.journey ol { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .journeyStep {
   display: grid; gap: 2px; height: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line);
   border-radius: 8px; color: var(--ink); font-size: .8125rem; font-weight: 600; text-decoration: none;
@@ -729,13 +754,37 @@
 .journey li[data-state="current"] .journeyStep b { background: var(--action); color: var(--gold); }
 .journey li[data-state="locked"] .journeyStep { opacity: .55; cursor: not-allowed; }
 a.journeyStep:hover { border-color: var(--accent); }
+/* Sub-pages: the bar shrinks to a one-line breadcrumb that expands on tap. */
+.journeyCrumb { margin: 10px 0 0; }
+.journeyCrumbToggle {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 44px; padding: 8px 2px;
+  border: 0; background: none; color: var(--ink); font: inherit; font-size: .875rem; font-weight: 600; text-align: left; cursor: pointer;
+}
+.journeyCrumbToggle small { color: var(--muted); font-size: .78rem; font-weight: 400; }
+.journeyCrumbToggle span { color: var(--accent); transition: transform var(--duration) var(--ease-out); }
+.journeyCrumbToggle[aria-expanded="true"] span { transform: rotate(90deg); }
+.journeyCrumb ol { margin-top: 6px; }
 
 @media (max-width: 860px) {
   .startSteps { grid-template-columns: minmax(0, 1fr); }
-  .journey ol { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+  /* Narrow screens: keep the seven steps in one ordered row that scrolls sideways (current step is
+     scrolled into view by JourneyProgress) instead of wrapping into 2–3 rows. */
+  .journey ol {
+    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(132px, 1fr);
+    overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; -webkit-overflow-scrolling: touch;
+  }
+  .journey li { scroll-snap-align: start; }
 }
 @media (max-width: 760px) {
   /* Touch targets at least 44x44 on phones. */
   .sidebarNav a, .historyToggle { min-height: 44px; min-width: 44px; }
   .prompts button, .textAction { min-height: 44px; }
+  /* Home welcome: fold the three steps into one tappable line. */
+  .startStepsToggle {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 0 12px; padding: 0 2px;
+    border: 0; background: none; color: var(--accent); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer;
+  }
+  .startStepsToggle span { display: inline-block; transition: transform var(--duration) var(--ease-out); }
+  .startStepsToggle[aria-expanded="true"] span { transform: rotate(90deg); }
+  .startSteps:not([data-open="true"]) { display: none; }
 }
