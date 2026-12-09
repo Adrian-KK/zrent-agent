@@ -9,6 +9,7 @@ import {
   listPayments,
   type PaymentStatus,
 } from "../api/payments";
+import { JourneyProgress } from "../components/JourneyProgress";
 import { RequestRecord } from "../components/RequestRecord";
 import styles from "../components/Workspace.module.css";
 
@@ -32,7 +33,7 @@ function moveCardLight(event: PointerEvent<HTMLElement>) {
   card.style.setProperty("--light-y", `${event.clientY - bounds.top}px`);
 }
 
-export function StatusPage({ detail }: { detail?: ReactNode }) {
+export function StatusPage({ detail, title = "办理进度" }: { detail?: ReactNode; title?: string }) {
   const [requests, setRequests] = useState<RequestSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -99,13 +100,14 @@ export function StatusPage({ detail }: { detail?: ReactNode }) {
   }
 
   return (
-    <section className={styles.workspace} aria-label="办理情况">
+    <section className={styles.workspace} aria-label={title}>
       <header className={styles.workspaceHeader}>
-        <h1 data-status-heading tabIndex={-1}>办理情况</h1>
+        <h1 data-status-heading tabIndex={-1}>{title}</h1>
         {detailOpen
           ? <a href="/status" className={styles.textAction}>返回办理概览</a>
           : <button type="button" className={styles.secondary} onClick={() => setRefresh((count) => count + 1)} disabled={loading}>刷新</button>}
       </header>
+      <JourneyProgress refresh={refresh} />
       {detail ?? (
         <div className={styles.overview}>
           <section className={styles.accountOverview} aria-label="付款与入住进展" onPointerMove={moveCardLight}>

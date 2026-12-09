@@ -23,6 +23,7 @@ import {
   type ReviewTag,
 } from "../api/reviews";
 import { requestWalletProof } from "../wallet/concordium";
+import { Deadline, NoticeDetail, toNotice, type Notice } from "../components/Feedback";
 import styles from "../components/StageTwo.module.css";
 
 function consentKey(requestId: string, version: number, contentVersion: number): string {
@@ -88,10 +89,6 @@ function formatDateTime(iso: string): string {
   });
 }
 
-function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString("en-US", { hour12: false });
-}
-
 type View = "confirm" | "waiting" | "published" | "not_obtained" | "expired" | "failed" | "stale";
 
 function viewOf(r: ZRentRequest): View {
@@ -106,7 +103,7 @@ function viewOf(r: ZRentRequest): View {
 
 export function ReviewsPage() {
   const [body, setBody] = useState("");
-  const [selectedTags, setSelectedTags] = useState<ReviewTag[]>(["property_service"]);
+  const [selectedTags, setSelectedTags] = useState<ReviewTag[]>([]);
   const [savedBody, setSavedBody] = useState<string | null>(null);
   const [savedTags, setSavedTags] = useState<ReviewTag[] | null>(null);
 
@@ -119,7 +116,7 @@ export function ReviewsPage() {
   const [loadingPublic, setLoadingPublic] = useState(false);
 
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Notice | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -176,7 +173,7 @@ export function ReviewsPage() {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof ApiError ? `${err.message} (${err.code})` : "Unable to load review request.");
+        setError(toNotice(err, "暂时无法读取这条评价申请。"));
       })
       .finally(() => !cancelled && setBusy(null));
 
@@ -216,7 +213,7 @@ export function ReviewsPage() {
   }
 
   function showError(err: unknown) {
-    setError(err instanceof ApiError ? `${err.message} (${err.code})` : "Unable to reach backend.");
+    setError(toNotice(err));
   }
 
   async function recover(requestId: string, err: unknown): Promise<boolean> {
@@ -233,11 +230,11 @@ export function ReviewsPage() {
 
   async function handleSaveDraft() {
     if (!body.trim()) {
-      setError("Please enter your review text before saving.");
+      setError({ message: "请先填写评价内容再保存。" });
       return;
     }
     if (selectedTags.length === 0) {
-      setError("Please select at least one category tag.");
+      setError({ message: "请至少选择一个评价分类。" });
       return;
     }
 
@@ -327,7 +324,7 @@ export function ReviewsPage() {
   async function handleConfirmAndPublish() {
     if (!request || !draft) return;
     if (isDirty) {
-      setError("You edited the draft text or tags. Save the updated draft version before verifying.");
+      setError({ message: "你修改了评价内容或分类，请先保存更新后的草稿，再进行验证。" });
       return;
     }
     setBusy("confirm");
@@ -367,7 +364,7 @@ export function ReviewsPage() {
 
   function handleStartAnotherReview() {
     setBody("");
-    setSelectedTags(["property_service"]);
+    setSelectedTags([]);
     setSavedBody(null);
     setSavedTags(null);
     setDraft(null);
@@ -405,7 +402,7 @@ export function ReviewsPage() {
         </div>
 
         <div className={styles.field}>
-          <label>Category Tags (1–5)</label>
+          <label>评价分类（1–5 个，请自行选择）</label>
           <div className={styles.chipRow}>
             {REVIEW_TAG_OPTIONS.map((opt) => {
               const active = selectedTags.includes(opt.key);
@@ -434,14 +431,19 @@ export function ReviewsPage() {
               disabled={busy !== null || !body.trim() || selectedTags.length === 0}
             >
               {busy === "save"
-                ? "Saving Draft…"
+                ? "正在保存草稿…"
                 : draft
                   ? isDirty
-                    ? `Save Updated Draft (v${draft.draftVersion + 1})`
-                    : `Draft v${draft.draftVersion} Saved`
-                  : "Save Draft & Prepare ZK Verification"}
+                    ? "保存修改后的草稿"
+                    : "草稿已保存"
+                  : "保存草稿，准备住户身份验证"}
             </button>
           </div>
+        )}
+        {view !== "published" && !draft && (
+          <p className={styles.meta}>
+            这一步先把评价保存为草稿（还不会公开），并准备好零知识（ZK）住户身份验证；下一步需要你在钱包里证明自己是本社区住户，验证通过后才会匿名发布。
+          </p>
         )}
 
         {isDirty && (
@@ -456,8 +458,9 @@ export function ReviewsPage() {
 
         {error && (
           <div className={styles.bannerError} role="alert" style={{ marginTop: 12 }}>
-            <strong>Error</strong>
-            <span>{error}</span>
+            <strong>出错了</strong>
+            <span>{error.message}</span>
+            <NoticeDetail code={error.code} />
           </div>
         )}
       </section>
@@ -465,18 +468,16 @@ export function ReviewsPage() {
       {draft && request && view && (
         <section className={styles.card} aria-label="Review Verification Step">
           <header className={styles.header}>
-            <span className={styles.tag}>
-              Draft {draft.draftId} · Version {draft.draftVersion}
-            </span>
-            <span className={styles.status}>
-              {request.businessStatus} · {request.proofStatus}
-            </span>
+            <span className={styles.tag}>Review Draft</span>
+            <details className={styles.meta} style={{ marginTop: 0 }}>
+              <summary>详情</summary>
+              {draft.draftId} · v{draft.draftVersion} · {request.businessStatus} · {request.proofStatus}
+            </details>
           </header>
 
           <h2 className={styles.title}>Confirm & Verify Resident Status</h2>
           <p className={styles.subtitle}>
-            Locks exact draft version <strong>v{draft.draftVersion}</strong> so the published review matches what you
-            approved in your wallet.
+            Locks the exact saved draft version so the published review matches what you approved in your wallet.
           </p>
 
           <dl className={styles.rows}>
@@ -499,9 +500,9 @@ export function ReviewsPage() {
           {view === "confirm" && (
             <>
               <div className={styles.bannerWaiting} role="status">
-                <strong>Step 1 · Confirm Draft Version v{draft.draftVersion}</strong>
+                <strong>Step 1 · Confirm Draft</strong>
                 <span>
-                  Confirm publishing draft v{draft.draftVersion} anonymously and open your Concordium wallet to prove
+                  Confirm publishing this saved draft anonymously and open your Concordium wallet to prove
                   community residency.
                 </span>
               </div>
@@ -512,7 +513,7 @@ export function ReviewsPage() {
                   onClick={handleConfirmAndPublish}
                   disabled={busy !== null || isDirty}
                 >
-                  {busy === "confirm" ? "Confirming…" : `Confirm Draft v${draft.draftVersion} & Open Wallet`}
+                  {busy === "confirm" ? "Confirming…" : "确认草稿并打开钱包"}
                 </button>
               </div>
             </>
@@ -523,8 +524,8 @@ export function ReviewsPage() {
               <div className={styles.bannerWaiting} role="status">
                 <strong>Step 2 · Present 18-Building Residence Proof</strong>
                 <span>
-                  Approve the ZK residency proof in Concordium Browser Wallet
-                  {proof ? ` (challenge valid until ${formatClock(proof.expiresAt)})` : ""}.
+                  Approve the ZK residency proof in Concordium Browser Wallet.
+                  {proof && <> 本次请求有效至 <Deadline iso={proof.expiresAt} /></>}
                 </span>
                 {request.proofStatus === "user_cancelled" && (
                   <span>You cancelled the wallet prompt. Click below to retry.</span>
@@ -574,7 +575,7 @@ export function ReviewsPage() {
               <div className={styles.bannerSuccess} role="status">
                 <strong>Review Published Anonymously</strong>
                 <span>
-                  Draft v{draft.draftVersion} passed 18-building ZK residency verification and is now visible in the
+                  Your draft passed 18-building ZK residency verification and is now visible in the
                   public community feed below with your identity hidden.
                 </span>
               </div>
@@ -605,9 +606,7 @@ export function ReviewsPage() {
             </div>
           )}
 
-          <p className={styles.meta}>
-            Request {request.requestId} · Draft {draft.draftId} v{draft.draftVersion} · Version {request.version}
-          </p>
+          <p className={styles.meta}>Request {request.requestId}</p>
         </section>
       )}
 

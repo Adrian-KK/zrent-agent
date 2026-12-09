@@ -685,3 +685,55 @@
 @media (max-width: 580px) {
   .residencySteps { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Home onboarding: intro, three starter steps, quick entries. */
+.welcomeIntro { margin: 0 0 16px; color: var(--muted); line-height: 1.65; }
+.startSteps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; padding: 0; list-style: none; }
+.startSteps li { display: flex; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.startSteps b { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--action); color: var(--gold); font-size: .8rem; }
+.startSteps span { display: grid; gap: 3px; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
+.startSteps strong { color: var(--ink); font-size: .9rem; }
+.promptsTitle { margin: 0 0 4px; font-size: .95rem; font-weight: 600; }
+.charCount { margin: 6px 0 0; color: var(--muted); font-size: .75rem; }
+.charCount[data-over="true"] { color: var(--danger); font-weight: 600; }
+
+/* Room cards under Agent replies. */
+.roomCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.roomCard { display: grid; gap: 4px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.roomCardTitle { font-weight: 650; }
+.roomCardMeta { color: var(--muted); font-size: .8125rem; }
+.roomCard .secondary { justify-self: start; margin-top: 6px; }
+
+/* Confirmation card header: history entry + close (hides card only). */
+.detailActions { display: inline-flex; align-items: center; gap: 8px; }
+.closeCard {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  color: var(--muted); font-size: 1.4rem; line-height: 1; text-decoration: none;
+}
+.closeCard:hover { background: var(--soft); color: var(--ink); }
+
+/* Seven-step journey progress. */
+.journey { margin: 16px 0 4px; }
+.journeySummary { margin: 0 0 8px; color: var(--muted); font-size: .8125rem; }
+.journey ol { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.journeyStep {
+  display: grid; gap: 2px; height: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line);
+  border-radius: 8px; color: var(--ink); font-size: .8125rem; font-weight: 600; text-decoration: none;
+}
+.journeyStep b { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-bottom: 2px; border-radius: 50%; background: var(--soft); font-size: .72rem; }
+.journeyStep small { color: var(--muted); font-size: .7rem; font-weight: 400; line-height: 1.35; }
+.journey li[data-state="done"] .journeyStep b { background: var(--success); color: var(--surface); }
+.journey li[data-state="current"] .journeyStep { border-color: var(--accent); background: var(--paper); }
+.journey li[data-state="current"] .journeyStep b { background: var(--action); color: var(--gold); }
+.journey li[data-state="locked"] .journeyStep { opacity: .55; cursor: not-allowed; }
+a.journeyStep:hover { border-color: var(--accent); }
+
+@media (max-width: 860px) {
+  .startSteps { grid-template-columns: minmax(0, 1fr); }
+  .journey ol { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+}
+@media (max-width: 760px) {
+  /* Touch targets at least 44x44 on phones. */
+  .sidebarNav a, .historyToggle { min-height: 44px; min-width: 44px; }
+  .prompts button, .textAction { min-height: 44px; }
+}

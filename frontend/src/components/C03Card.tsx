@@ -12,6 +12,7 @@ import {
   type ZRentRequest,
 } from "../api/requests";
 import { requestIncomeProof } from "../wallet/concordium";
+import { Deadline, NoticeDetail, toNotice, type Notice } from "./Feedback";
 import styles from "./C03Card.module.css";
 
 // 状态文案先放在这里，后续接进聊天页面时再抽到 shared/。
@@ -27,10 +28,6 @@ const EXPIRED_TEXT = "本次证明请求已过期，请重新发起申请";
 
 function money(value: number, currency: string): string {
   return `${new Intl.NumberFormat("en-US").format(value)} ${currency === "USD" ? "美元" : currency}`;
-}
-
-function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString("zh-CN", { hour12: false });
 }
 
 function newKey(): string {
@@ -79,7 +76,7 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
   const { data } = request;
   const Heading = embedded ? "h3" : "h1";
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Notice | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
   const [proof, setProof] = useState<ProofRequest | null>(null);
 
@@ -145,7 +142,7 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
   }
 
   function show(err: unknown) {
-    setError(err instanceof ApiError ? err.message : "连不上后端，请稍后重试");
+    setError(toNotice(err, "连不上后端，请稍后重试"));
   }
 
   // 打开钱包出证，并按结果更新原卡。挑战每次都从后端现读，不依赖页面里的缓存。
@@ -281,8 +278,8 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
           <div className={styles.waiting} role="status">
             <strong>等待钱包</strong>
             <span>
-              请在 Concordium 钱包中完成出证
-              {proof ? `，本次请求有效至 ${clock(proof.expiresAt)}` : ""}。
+              请在 Concordium 钱包中完成出证{proof ? "，本次请求有效至 " : "。"}
+              {proof && <Deadline iso={proof.expiresAt} />}
             </span>
             {request.proofStatus === "user_cancelled" && <span>你刚刚取消了钱包出证，可以重新打开钱包。</span>}
             {request.proofStatus === "service_error" && (
@@ -370,13 +367,18 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
       )}
 
       {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
+        <div className={styles.error} role="alert">
+          {error.message}
+          <NoticeDetail code={error.code} />
+        </div>
       )}
 
       <footer className={styles.meta}>
-        申请编号 {request.requestId} · 版本 {request.version}
+        申请编号 {request.requestId}
+        <details className={styles.dev}>
+          <summary>详情</summary>
+          版本 {request.version}
+        </details>
       </footer>
     </section>
   );

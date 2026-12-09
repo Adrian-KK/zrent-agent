@@ -15,6 +15,7 @@ import {
 } from "../api/payments";
 import { ApiError, S2_USER_ID, getRequest, listRequests, type ZRentRequest } from "../api/requests";
 import { encodeCborTextMemoHex, sendPaymentTransfer } from "../wallet/concordium";
+import { NoticeDetail, toNotice, type Notice } from "../components/Feedback";
 import styles from "../components/StageTwo.module.css";
 
 const POLL_MS = 3000;
@@ -104,26 +105,6 @@ async function findPaymentTarget(urlRequestId: string | null): Promise<PaymentTa
   return targets.find((target) => target.roomId !== DEMO_B02_ROOM_ID) ?? targets[0] ?? null;
 }
 
-function friendlyError(err: unknown): string {
-  if (!(err instanceof ApiError)) return "暂时无法连接服务，请稍后重试。";
-  switch (err.code) {
-    case "payments_disabled":
-      return PAYMENTS_DISABLED_DETAIL;
-    case "income_precheck_required":
-      return "付款前需要先通过这套房源的收入预检。";
-    case "lease_not_active":
-      return "这份租约尚未生效或已经失效，暂时不能付款。";
-    case "not_found_or_not_owned":
-      return "没有找到对应的租约或申请记录。";
-    case "lease_id_required":
-      return "这套房源有多份有效租约，系统无法自动确定付款对应哪一份，请联系物业处理。";
-    case "payment_already_exists":
-      return "这套房源本月已经有一笔待处理或已确认的付款，请在办理进度中查看。";
-    default:
-      return err.message;
-  }
-}
-
 type Availability = PaymentsAvailability["state"] | "loading";
 
 export function PaymentPage() {
@@ -136,7 +117,8 @@ export function PaymentPage() {
   const [payment, setPayment] = useState<Payment | null>(null);
   const [history, setHistory] = useState<Payment[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Notice | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
 
   const [manualTxHash, setManualTxHash] = useState("");
@@ -210,7 +192,7 @@ export function PaymentPage() {
           }
         }
       } catch (err) {
-        if (!cancelled) setError(friendlyError(err));
+        if (!cancelled) setError(toNotice(err));
       } finally {
         if (!cancelled) setBusy(null);
       }
@@ -253,7 +235,7 @@ export function PaymentPage() {
   }, [payment?.paymentId, payment?.status, payment?.transactionHash]);
 
   function showError(err: unknown) {
-    setError(err instanceof ApiError ? `${err.message} (${err.code})` : "Unable to reach backend.");
+    setError(toNotice(err));
   }
 
   const canCreate = availability === "enabled" && !!target?.verified && !payment;
@@ -289,7 +271,7 @@ export function PaymentPage() {
           return;
         }
       }
-      setError(friendlyError(err));
+      setError(toNotice(err));
     } finally {
       setBusy(null);
     }
@@ -351,6 +333,7 @@ export function PaymentPage() {
 
   async function handleCancelIntent() {
     if (!payment || payment.transactionHash) return;
+    setConfirmCancel(false);
     setBusy("cancel");
     setError(null);
     setWalletNotice(null);
@@ -371,11 +354,11 @@ export function PaymentPage() {
     const tx = manualTxHash.trim();
     const payer = manualPayer.trim();
     if (!TX_HASH_PATTERN.test(tx)) {
-      setError("Transaction hash must be a 64-character hexadecimal string.");
+      setError({ message: "交易哈希应为 64 位十六进制字符串。" });
       return;
     }
     if (!ACCOUNT_PATTERN.test(payer)) {
-      setError("Payer address must be a valid 50-character Concordium Base58 account address.");
+      setError({ message: "付款账户地址应为 50 位 Concordium Base58 地址。" });
       return;
     }
     setBusy("report");
@@ -394,6 +377,7 @@ export function PaymentPage() {
 
   function handleStartFreshIntent() {
     setPayment(null);
+    setConfirmCancel(false);
     setAttemptNonce((n) => n + 1);
     setError(null);
     setWalletNotice(null);
@@ -479,15 +463,22 @@ export function PaymentPage() {
               onClick={handleCreateIntent}
               disabled={busy !== null || !canCreate}
             >
-              {busy === "create" ? "Creating Payment Intent…" : quotedCcd ? `创建 ${quotedCcd} CCD 付款意向` : "创建付款意向"}
+              {busy === "create" ? "正在创建测试网付款…" : quotedCcd ? `创建测试网付款（${quotedCcd} CCD）` : "创建测试网付款"}
             </button>
           </div>
+        )}
+        {!payment && !loading && (
+          <p className={styles.meta}>
+            这一步只在服务端生成一笔待支付的测试网付款单（金额、收款地址、备注），不会扣款。之后需要你在 Concordium
+            钱包里亲自确认并签名，才会真正转账。
+          </p>
         )}
 
         {error && (
           <div className={styles.bannerError} role="alert" style={{ marginTop: 12 }}>
-            <strong>Payment Error</strong>
-            <span>{error}</span>
+            <strong>付款出错</strong>
+            <span>{error.message}</span>
+            <NoticeDetail code={error.code} />
           </div>
         )}
       </section>
@@ -576,15 +567,31 @@ export function PaymentPage() {
                 >
                   {busy === "wallet" ? "Confirm in Concordium Wallet…" : `Pay ${payment.amountCcd} CCD with Wallet`}
                 </button>
-                <button
-                  type="button"
-                  className={styles.danger}
-                  onClick={handleCancelIntent}
-                  disabled={busy !== null}
-                >
-                  {busy === "cancel" ? "Cancelling…" : "Cancel Payment"}
-                </button>
+                {!confirmCancel && (
+                  <button
+                    type="button"
+                    className={styles.danger}
+                    onClick={() => setConfirmCancel(true)}
+                    disabled={busy !== null}
+                  >
+                    {busy === "cancel" ? "正在取消…" : "取消付款"}
+                  </button>
+                )}
               </div>
+              {confirmCancel && (
+                <div className={styles.bannerWarn} role="alertdialog" aria-label="确认取消付款">
+                  <strong>确定取消这笔付款吗？</strong>
+                  <span>取消后这笔付款单作废，租金仍未支付；以服务端返回的状态为准。需要时可以重新创建。</span>
+                  <div className={styles.actions}>
+                    <button type="button" className={styles.danger} onClick={handleCancelIntent} disabled={busy !== null}>
+                      确认取消
+                    </button>
+                    <button type="button" className={styles.secondary} onClick={() => setConfirmCancel(false)} disabled={busy !== null}>
+                      不取消
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <details className={styles.details}>
                 <summary>Already transferred in wallet? Submit transaction hash manually</summary>
@@ -663,13 +670,14 @@ export function PaymentPage() {
               <div className={styles.bannerWarn} role="status">
                 <strong>Payment Cancelled</strong>
                 <span>
-                  This payment intent was cancelled ({payment.failureCode ?? "wallet_cancelled"}). Rent remains unpaid
+                  This payment intent was cancelled. Rent remains unpaid
                   and occupancy cannot be confirmed until a valid payment is completed.
                 </span>
+                <NoticeDetail code={payment.failureCode ?? "wallet_cancelled"} />
               </div>
               <div className={styles.actions}>
                 <button type="button" className={styles.primary} onClick={handleStartFreshIntent}>
-                  Create New Payment Intent
+                  重新创建测试网付款
                 </button>
               </div>
             </>
@@ -680,13 +688,13 @@ export function PaymentPage() {
               <div className={styles.bannerError} role="status">
                 <strong>Payment Verification Failed</strong>
                 <span>
-                  Reason: <code>{payment.failureCode ?? "verification_failed"}</code>. The reported transaction did not
-                  match this payment intent or was rejected on-chain.
+                  The reported transaction did not match this payment intent or was rejected on-chain.
                 </span>
+                <NoticeDetail code={payment.failureCode ?? "verification_failed"} />
               </div>
               <div className={styles.actions}>
                 <button type="button" className={styles.primary} onClick={handleStartFreshIntent}>
-                  Create New Payment Intent
+                  重新创建测试网付款
                 </button>
               </div>
             </>

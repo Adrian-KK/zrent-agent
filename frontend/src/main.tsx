@@ -10,13 +10,28 @@ import { StatusPage } from "./pages/StatusPage";
 import styles from "./components/Workspace.module.css";
 import "./global.css";
 
+// /c03 and /b02 are kept as legacy aliases; /precheck and /residency are the self-explanatory names.
 const services = [
-  { id: "precheck", label: "收入预检", legacyPath: /^\/(?:c03|verify)(?:\/|$)/, Page: C03Page },
-  { id: "payment", label: "租金付款", legacyPath: /^\/payment(?:\/|$)/, Page: PaymentPage },
-  { id: "residency", label: "入住凭证", legacyPath: /^\/b02(?:\/|$)/, Page: B02Page },
-  { id: "parking", label: "居民停车", legacyPath: /^\/parking(?:\/|$)/, Page: ParkingPage },
-  { id: "reviews", label: "匿名评价", legacyPath: /^\/reviews(?:\/|$)/, Page: ReviewsPage },
+  { id: "precheck", label: "收入预检", legacyPath: /^\/(?:precheck|c03|verify)(?:\/|$)/, Page: C03Page },
+  { id: "payment", label: "付款", legacyPath: /^\/payment(?:\/|$)/, Page: PaymentPage },
+  { id: "residency", label: "入住凭证", legacyPath: /^\/(?:residency|b02)(?:\/|$)/, Page: B02Page },
+  { id: "parking", label: "停车", legacyPath: /^\/parking(?:\/|$)/, Page: ParkingPage },
+  { id: "reviews", label: "评价", legacyPath: /^\/reviews(?:\/|$)/, Page: ReviewsPage },
 ];
+
+function NotFound() {
+  return (
+    <section className={styles.workspace} aria-label="页面不存在">
+      <header className={styles.workspaceHeader}>
+        <h1 data-status-heading tabIndex={-1}>页面不存在</h1>
+      </header>
+      <div className={styles.welcome}>
+        <p>你访问的地址 <code>{window.location.pathname}</code> 不存在，可能是链接写错了或页面已经调整。</p>
+        <p><a href="/" className={styles.textAction}>回到首页 →</a>{"　"}<a href="/status" className={styles.textAction}>查看办理进度 →</a></p>
+      </div>
+    </section>
+  );
+}
 
 function locationKey() {
   return window.location.pathname + window.location.search;
@@ -40,6 +55,8 @@ function App() {
   const Page = service?.Page;
   const threadDetail = isThreadDetail(pathname, query ?? "");
   const showStatus = !threadDetail && (pathname === "/status" || !!Page);
+  const notFound = !threadDetail && !showStatus && pathname !== "/";
+  const pageTitle = notFound ? "页面不存在" : showStatus ? (service?.label ?? "办理进度") : "租务助理";
   const previousRoute = useRef(route);
   const openFrom = useRef<HTMLAnchorElement | null>(null);
   const main = useRef<HTMLElement>(null);
@@ -91,7 +108,7 @@ function App() {
     const [previousPath, previousQuery] = previousRoute.current.split("?");
     previousRoute.current = route;
     const selector = threadDetail ? "[data-detail-heading]" :
-      showStatus ? "[data-status-heading]" : "[data-workspace-heading]";
+      showStatus || notFound ? "[data-status-heading]" : "[data-workspace-heading]";
     const heading = main.current?.querySelector<HTMLElement>(selector);
     if (main.current && (previousPath !== pathname || showStatus)) main.current.scrollTop = 0;
     if (pathname === "/" && isThreadDetail(previousPath, previousQuery ?? "")) {
@@ -111,17 +128,24 @@ function App() {
       easing: "cubic-bezier(.2, .75, .2, 1)",
     });
     return () => transition?.cancel();
-  }, [pathname, route, showStatus, threadDetail]);
+  }, [pathname, route, showStatus, threadDetail, notFound]);
 
   useEffect(() => {
-    document.title = "ZRent · " + (showStatus ? "办理情况" : "租务助理");
-  }, [showStatus]);
+    document.title = "ZRent · " + pageTitle;
+  }, [pageTitle]);
 
   const detail = threadDetail ? (
     <section className={styles.detail} key={route} aria-label="收入预检确认卡">
       <header className={styles.asideHeader}>
         <h2 tabIndex={-1} data-detail-heading>确认卡</h2>
-        <a href="/" className={styles.textAction}>返回对话</a>
+        <span className={styles.detailActions}>
+          {!historyOpen && (
+            <button type="button" className={styles.textAction} aria-controls="workspace-history"
+              onClick={() => setHistoryPreference(true)}>历史</button>
+          )}
+          {/* Closing only hides the card; the request itself is untouched. */}
+          <a href="/" className={styles.closeCard} aria-label="关闭确认卡（不会取消申请）" title="关闭确认卡（不会取消申请）">×</a>
+        </span>
       </header>
       <C03Page embedded onRequestChange={() => setRequestRevision((revision) => revision + 1)} />
     </section>
@@ -144,13 +168,13 @@ function App() {
       <div className={styles.layout} data-history-open={historyOpen}>
         <aside className={styles.sidebar}>
           <nav className={styles.sidebarNav} aria-label="租务导航" data-status={showStatus}>
-            <a href="/" aria-current={!showStatus ? "page" : undefined}>
+            <a href="/" aria-current={!showStatus && !notFound ? "page" : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9 10h6m-6 4h4"/></svg>
               对话
             </a>
             <a href="/status" aria-current={showStatus ? "page" : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a1 1 0 0 0-1 1v14h14V6a1 1 0 0 0-1-1h-2M9 3h6v4H9z"/><path d="m9 13 2 2 4-4"/></svg>
-              办理情况
+              办理进度
             </a>
             {/* The shared capsule follows the pointed or focused link, inspired by LeiBox Fluid Tooltip. */}
             <span className={styles.sidebarHint} aria-hidden="true">
@@ -167,9 +191,10 @@ function App() {
         <aside className={styles.historyPanel} id="workspace-history" aria-label="对话侧栏"
           hidden={!historyOpen} ref={setHistoryHost} />
         <main ref={main} className={styles.main}>
-          <AgentPage active={!showStatus} detail={detail} requestRevision={requestRevision}
+          <AgentPage active={!showStatus && !notFound} detail={detail} requestRevision={requestRevision}
             historyHost={historyHost} onOpenChat={openChat} />
-          {showStatus && <StatusPage detail={statusDetail} />}
+          {showStatus && <StatusPage detail={statusDetail} title={pageTitle} />}
+          {notFound && <NotFound />}
         </main>
       </div>
     </div>

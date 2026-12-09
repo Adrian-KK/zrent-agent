@@ -16,6 +16,7 @@ import {
   type ZoneId,
 } from "../api/requests";
 import { requestWalletProof } from "../wallet/concordium";
+import { Deadline, NoticeDetail, toNotice, type Notice } from "../components/Feedback";
 import styles from "../components/StageTwo.module.css";
 import workspace from "../components/Workspace.module.css";
 import { recordTime, statusLabel } from "../components/RequestRecord";
@@ -39,10 +40,6 @@ function consentKey(requestId: string, version: number): string {
   } catch {
     return `parking-consent-${crypto.randomUUID().replace(/-/g, "")}`;
   }
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("en-US", { hour12: false });
 }
 
 function requestIdFromUrl(): string | null {
@@ -75,7 +72,7 @@ export function ParkingPage() {
   const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
   const historySequence = useRef(0);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Notice | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -110,7 +107,7 @@ export function ParkingPage() {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof ApiError ? `${err.message} (${err.code})` : "Cannot connect to backend.");
+        setError(toNotice(err));
       })
       .finally(() => !cancelled && setBusy(null));
     return () => {
@@ -148,7 +145,7 @@ export function ParkingPage() {
   }
 
   function showError(err: unknown) {
-    setError(err instanceof ApiError ? `${err.message} (${err.code})` : "Unable to reach backend.");
+    setError(toNotice(err));
   }
 
   async function handleStartRequest() {
@@ -322,8 +319,9 @@ export function ParkingPage() {
 
         {error && (
           <div className={styles.bannerError} role="alert" style={{ marginTop: 12 }}>
-            <strong>Request Error</strong>
-            <span>{error}</span>
+            <strong>办理出错</strong>
+            <span>{error.message}</span>
+            <NoticeDetail code={error.code} />
             <span>
               Make sure occupancy is confirmed and your Residence credential is issued (
               <a className={styles.link} href="/status?view=residency">
@@ -401,8 +399,8 @@ export function ParkingPage() {
               <div className={styles.bannerWaiting} role="status">
                 <strong>Step 2 · Present Residence Proof in Wallet</strong>
                 <span>
-                  Approve the ZK set-membership proof in Concordium Browser Wallet
-                  {proof ? ` (challenge valid until ${formatTime(proof.expiresAt)})` : ""}.
+                  Approve the ZK set-membership proof in Concordium Browser Wallet.
+                  {proof && <> 本次请求有效至 <Deadline iso={proof.expiresAt} /></>}
                 </span>
                 {request.proofStatus === "user_cancelled" && (
                   <span>You cancelled the wallet prompt. Click below to retry with the same challenge.</span>

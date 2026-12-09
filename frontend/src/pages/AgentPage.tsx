@@ -8,13 +8,24 @@ import { ApiError, listRequests, S2_USER_ID, type RequestSummary } from "../api/
 import { AgentMarkdown } from "../components/AgentMarkdown";
 import { ConversationHistory } from "../components/ConversationHistory";
 import { RequestRecord, recordTime, statusLabel } from "../components/RequestRecord";
+import { RoomCards } from "../components/RoomCards";
 import styles from "../components/Workspace.module.css";
 
+// Quick entries are sent straight to the Agent on click.
 const prompts = [
+  { label: "C02-6A 收入预检", text: "帮我给 C02-6A 发起收入预检。" },
   { label: "看看可租房源", text: "帮我看看 ZRent Harbor 有哪些可租房源。" },
-  { label: "申请 B02 收入预检", text: "帮我给 B02 发起收入预检。" },
   { label: "查看申请进度", text: "帮我查询最近一笔租务申请的办理进度。" },
 ];
+
+const startSteps = [
+  { title: "问房源", body: "告诉 Agent 预算、户型或楼栋，找到想租的房间。" },
+  { title: "收入预检", body: "钱包里用零知识证明说明收入达标，不交出收入金额。" },
+  { title: "付款搬入", body: "测试网付首月租金，物业确认搬入后签发居住凭证。" },
+];
+
+const MAX_MESSAGE = 2000;
+const WARN_AT = 1800;
 
 const waitReasons: Record<string, string> = {
   waiting_user: "等待你确认", waiting_wallet: "等待钱包", waiting_property: "等待物业",
@@ -275,11 +286,16 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const text = draft.trim();
+    if (draft.length > MAX_MESSAGE) return;
+    send(draft, true);
+  }
+
+  function send(raw: string, fromComposer = false) {
+    const text = raw.trim();
     if (!text || execution.current || retry || loadingHistory) return;
     const key = crypto.randomUUID();
     followLatest.current = true;
-    setDraft("");
+    if (fromComposer) setDraft("");
     setTurns((items) => [...items, { key, text }]);
     void execute({ key, input: { clientMessageId: key, text } });
   }
@@ -360,13 +376,24 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
             </button>}
             {!turns.length && !loadingHistory && (
               <div className={styles.welcome}>
-                <h2>需要办理什么？</h2>
+                <h2>你好，我是 ZRent 租务助理</h2>
+                <p className={styles.welcomeIntro}>
+                  ZRent 帮你在 ZRent Harbor 办完租房全流程：租房收入预检、首月付款、搬入、居住凭证、居民停车、匿名评价和设施预订。
+                  收入和居住信息通过零知识证明核验，不会交出原始资料。
+                </p>
+                <ol className={styles.startSteps} aria-label="入门三步">
+                  {startSteps.map((step, index) => (
+                    <li key={step.title}>
+                      <b aria-hidden="true">{index + 1}</b>
+                      <span><strong>{step.title}</strong>{step.body}</span>
+                    </li>
+                  ))}
+                </ol>
+                <h3 className={styles.promptsTitle}>需要办理什么？点一下直接发送</h3>
                 <div className={styles.prompts}>
                   {prompts.map((prompt) => (
-                    <button type="button" key={prompt.label} onClick={() => {
-                      setDraft(prompt.text);
-                      composer.current?.focus();
-                    }}>{prompt.label}</button>
+                    <button type="button" key={prompt.label} disabled={!!busy || !!retry || loadingHistory}
+                      onClick={() => send(prompt.text)}>{prompt.label}</button>
                   ))}
                 </div>
               </div>
@@ -381,6 +408,8 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
                       <time dateTime={turn.run.createdAt}>{recordTime(turn.run.createdAt)}</time>
                     </div>
                     <AgentMarkdown text={runText(turn.run)} />
+                    {turn.run.result?.text && !turn.run.result.cards.some((card) => card.action === "income_precheck") &&
+                      <RoomCards text={turn.run.result.text} disabled={!!busy} />}
                     {turn.run.result?.cards.map((card) => {
                       const current = recent.find((item) => item.requestId === card.requestId);
                       const status = loadingRecent && !current ? "正在读取申请状态…" :
@@ -409,8 +438,9 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
             )}
             <div className={styles.inputRow}>
               <textarea
-                ref={composer} rows={1} maxLength={2000} value={draft} aria-label="发给 Agent 的消息"
-                placeholder="例如：帮我给 B02 发起收入预检"
+                ref={composer} rows={1} value={draft} aria-label="发给 Agent 的消息"
+                aria-describedby={draft.length >= WARN_AT ? "composer-count" : undefined}
+                placeholder="例如：帮我给 C02-6A 发起收入预检"
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
@@ -426,10 +456,18 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
                   {stopping ? "正在停止…" : "停止"}
                 </button>
               ) : (
-                <button className={styles.primary} type="submit" disabled={!draft.trim() || !!retry || loadingHistory}><span>发送 ↑</span></button>
+                <button className={styles.primary} type="submit"
+                  disabled={!draft.trim() || draft.length > MAX_MESSAGE || !!retry || loadingHistory}><span>发送 ↑</span></button>
               )}
               </div>
             </div>
+            {draft.length >= WARN_AT && (
+              <p id="composer-count" className={styles.charCount} data-over={draft.length > MAX_MESSAGE} aria-live="polite">
+                {draft.length > MAX_MESSAGE
+                  ? `已超出 ${draft.length - MAX_MESSAGE} 字（上限 ${MAX_MESSAGE} 字），请删减后再发送。`
+                  : `还可输入 ${MAX_MESSAGE - draft.length} 字（上限 ${MAX_MESSAGE} 字）。`}
+              </p>
+            )}
             <div className={styles.composerMeta}>
               <p className={styles.inputNote}>请勿在对话中填写收入金额或证件信息。</p>
               <button

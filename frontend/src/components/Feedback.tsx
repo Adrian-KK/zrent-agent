@@ -1,0 +1,75 @@
+// Shared user-facing feedback: plain-language errors (internal codes folded into details) and wallet deadlines.
+import { useEffect, useState } from "react";
+import { ApiError } from "../api/requests";
+import { PAYMENTS_DISABLED_DETAIL } from "../api/payments";
+
+export interface Notice {
+  message: string;
+  code?: string;
+}
+
+// Plain-language reason + next step for internal error codes returned by the API.
+const CODE_TEXT: Record<string, string> = {
+  payments_disabled: PAYMENTS_DISABLED_DETAIL,
+  residence_required: "需要先取得有效的居住凭证才能办理这一项。请先完成入住确认与凭证签发。",
+  income_precheck_required: "付款前需要先通过这套房源的收入预检。",
+  lease_not_active: "这份租约尚未生效或已经失效，暂时不能付款。",
+  not_found_or_not_owned: "没有找到对应的记录，或这条记录不属于当前账户。",
+  lease_id_required: "这套房源有多份有效租约，系统无法自动确定付款对应哪一份，请联系物业处理。",
+  payment_already_exists: "这套房源本月已经有一笔待处理或已确认的付款，请在办理进度中查看。",
+  invalid_input: "提交的内容不符合要求，请检查后重试。",
+  stale_version: "内容已经更新过，请刷新后按最新版本继续。",
+  rate_limited: "操作太频繁了，请稍后再试。",
+  wrong_action: "这条申请不是当前页面能办理的类型。",
+};
+
+export function toNotice(err: unknown, fallback = "暂时无法连接服务，请稍后重试。"): Notice {
+  if (err instanceof ApiError) return { message: CODE_TEXT[err.code] ?? err.message, code: err.code };
+  return { message: fallback };
+}
+
+// Main text stays readable; the raw code is only available on demand for support/debugging.
+export function NoticeDetail({ code }: { code?: string }) {
+  if (!code) return null;
+  return (
+    <details style={{ marginTop: 4, fontSize: ".75rem", color: "var(--muted)" }}>
+      <summary style={{ cursor: "pointer" }}>技术详情</summary>
+      <code>{code}</code>
+    </details>
+  );
+}
+
+const zoneName = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "本地时区";
+  } catch {
+    return "本地时区";
+  }
+})();
+
+function remaining(ms: number): string {
+  if (ms <= 0) return "已到期";
+  const total = Math.ceil(ms / 1000);
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (minutes >= 60) return `剩余 ${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
+  return `剩余 ${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+// Wallet deadline with the viewer's time zone plus a live countdown.
+export function Deadline({ iso }: { iso: string }) {
+  const target = new Date(iso).getTime();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (target <= Date.now()) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [target]);
+  if (Number.isNaN(target)) return null;
+  const clock = new Date(target).toLocaleTimeString("zh-CN", { hour12: false, timeZoneName: "short" });
+  return (
+    <span>
+      <time dateTime={iso} title={zoneName}>{clock}（{zoneName}）</time> · {remaining(target - now)}
+    </span>
+  );
+}

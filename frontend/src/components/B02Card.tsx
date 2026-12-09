@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { API_BASE, ApiError } from "../api/requests";
+import { API_BASE } from "../api/requests";
+import { NoticeDetail, toNotice, type Notice } from "./Feedback";
 import { getResidency, type CredentialStatus, type Residency } from "../api/residency";
 import workspace from "./Workspace.module.css";
 
@@ -41,7 +42,7 @@ interface Props {
 export function B02Card({ fixed, children }: Props) {
   const [residency, setResidency] = useState<Residency | null>(fixed ?? null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<Notice | null>(null);
 
   useEffect(() => {
     if (fixed) setResidency(fixed);
@@ -66,10 +67,7 @@ export function B02Card({ fixed, children }: Props) {
         setLoadError(null);
       } catch (err) {
         if (stopped) return;
-        const message =
-          err instanceof ApiError
-            ? `${err.message}（${err.code}）`
-            : `连不上后端，请确认 ${API_BASE} 已启动`;
+        const message = toNotice(err, `连不上后端，请确认 ${API_BASE} 已启动`);
         // 没读到过状态就整张卡报错；已经有卡就只提示，继续轮询。
         setResidency((r) => {
           if (r) setNotice("暂时没查到最新状态，会自动重试。");
@@ -91,7 +89,7 @@ export function B02Card({ fixed, children }: Props) {
 
   if (!residency) {
     return loadError ? (
-      <p role="alert">加载失败：{loadError}</p>
+      <div role="alert">加载失败：{loadError.message}<NoticeDetail code={loadError.code} /></div>
     ) : (
       <p>正在加载入住状态…</p>
     );
