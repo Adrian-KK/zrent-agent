@@ -95,15 +95,17 @@ export function B02Card({ fixed, children }: Props) {
     );
   }
 
-  const view = VIEW[residency.credentialStatus];
-  const activeMilestone = ACTIVE_MILESTONE[residency.credentialStatus];
+  const view = VIEW[residency.credentialStatus] ?? VIEW.not_started;
+  const activeMilestone = ACTIVE_MILESTONE[residency.credentialStatus] ?? ACTIVE_MILESTONE.not_started;
+  // 入住确认后后端才返回房源；未确认时显示中性文案，不写死任何房源。
+  const room = residency.occupancyStatus === "confirmed" && residency.roomId ? residency : null;
 
   return (
     <section className={workspace.residencyCard} aria-labelledby="residency-title" aria-label="入住凭证卡">
       <header className={workspace.residencyHero}>
         <div>
-          <p className={workspace.residencyLabel}>入住凭证 · 房源 B02</p>
-          <h2 id="residency-title">河畔公寓 · 两居室</h2>
+          <p className={workspace.residencyLabel}>{room ? `入住凭证 · 房源 ${room.roomId}` : "入住凭证"}</p>
+          <h2 id="residency-title">{room ? room.roomName ?? room.roomId : "等待物业确认入住"}</h2>
         </div>
         <span className={workspace.credentialBadge} data-issued={view.tone === "success"}>{view.status}</span>
       </header>

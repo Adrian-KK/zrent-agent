@@ -15,6 +15,7 @@ import {
   type ZRentRequest,
   type ZoneId,
 } from "../api/requests";
+import { getResidency } from "../api/residency";
 import { requestWalletProof } from "../wallet/concordium";
 import { Deadline, NoticeDetail, toNotice, type Notice } from "../components/Feedback";
 import styles from "../components/StageTwo.module.css";
@@ -75,6 +76,8 @@ export function ParkingPage() {
   const [error, setError] = useState<Notice | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
   const [rezoneOpen, setRezoneOpen] = useState(false);
+  // Set once the zone comes from a request or the user's own pick, so the residency default never overrides it.
+  const zoneChosen = useRef(false);
 
   async function refreshHistory() {
     const sequence = ++historySequence.current;
@@ -93,14 +96,29 @@ export function ParkingPage() {
   useEffect(() => {
     const id = requestIdFromUrl();
     void refreshHistory();
-    if (!id) return;
     let cancelled = false;
+    // Default the zone from a confirmed residency; otherwise keep "B".
+    getResidency()
+      .then((residency) => {
+        if (cancelled || zoneChosen.current || residency.occupancyStatus !== "confirmed") return;
+        const residencyZone = ZONES.find((z) => z.id === residency.zoneId)?.id;
+        if (residencyZone) setSelectedZone(residencyZone);
+      })
+      .catch(() => undefined);
+    if (!id) {
+      return () => {
+        cancelled = true;
+      };
+    }
     setBusy("load");
     getRequest(id, S2_USER_ID)
       .then((req) => {
         if (cancelled) return;
         setRequest(req);
-        if (req.data.zoneId) setSelectedZone(req.data.zoneId);
+        if (req.data.zoneId) {
+          zoneChosen.current = true;
+          setSelectedZone(req.data.zoneId);
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -146,6 +164,7 @@ export function ParkingPage() {
   }
 
   async function handleStartRequest() {
+    zoneChosen.current = true;
     setBusy("create");
     setError(null);
     setWalletNotice(null);
@@ -261,7 +280,10 @@ export function ParkingPage() {
     try {
       const loaded = await getRequest(requestId, S2_USER_ID);
       setRequest(loaded);
-      if (loaded.data.zoneId) setSelectedZone(loaded.data.zoneId);
+      if (loaded.data.zoneId) {
+        zoneChosen.current = true;
+        setSelectedZone(loaded.data.zoneId);
+      }
       syncUrlRequestId(loaded.requestId);
     } catch (err) {
       showError(err);
@@ -319,7 +341,10 @@ export function ParkingPage() {
                 key={z.id}
                 type="button"
                 className={`${styles.zoneBtn} ${active ? styles.zoneBtnActive : ""}`}
-                onClick={() => setSelectedZone(z.id)}
+                onClick={() => {
+                  zoneChosen.current = true;
+                  setSelectedZone(z.id);
+                }}
                 disabled={busy !== null}
                 aria-pressed={active}
               >
