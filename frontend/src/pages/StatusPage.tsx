@@ -2,12 +2,9 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "
 import { listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
 import { getResidency, type CredentialStatus } from "../api/residency";
 import {
-  DEMO_B02_LEASE_ID,
   PAYMENTS_DISABLED_DETAIL,
   PAYMENTS_DISABLED_TITLE,
   getPaymentsAvailability,
-  listPayments,
-  type PaymentStatus,
 } from "../api/payments";
 import { JourneyProgress, useJourneySteps } from "../components/JourneyProgress";
 import { RequestRecord } from "../components/RequestRecord";
@@ -17,10 +14,6 @@ const residencyLabel: Record<CredentialStatus, string> = {
   not_started: "等待物业确认",
   pending_issuance: "居住凭证待签发",
   issued: "居住凭证已签发",
-};
-
-const paymentLabel: Record<PaymentStatus, string> = {
-  pending: "付款待确认", confirmed: "付款已确认", failed: "付款核验失败", cancelled: "付款已取消",
 };
 
 // Warm pointer light adapted from LeiBox Interactive Gradient Cards.
@@ -45,6 +38,7 @@ export function StatusPage({ detail, title = "办理进度", view }: { detail?: 
   const detailOpen = !!detail;
   const [payment, setPayment] = useState("正在读取付款…");
   const [paymentsDisabled, setPaymentsDisabled] = useState(false);
+  const [paymentsEnabled, setPaymentsEnabled] = useState(false);
   const pageEpoch = useRef(0);
   const steps = useJourneySteps(refresh);
 
@@ -68,18 +62,14 @@ export function StatusPage({ detail, title = "办理进度", view }: { detail?: 
     }).catch(() => {
       if (!controller.signal.aborted) setResidency("暂时无法读取入住状态");
     });
-    void getPaymentsAvailability().then(async (availability) => {
+    void getPaymentsAvailability().then((availability) => {
       if (controller.signal.aborted || pageEpoch.current !== epoch) return;
       setPaymentsDisabled(availability.state === "disabled");
+      // Enabled: the card follows the journey's payment step below. The payment list needs a lease id
+      // that the browser cannot derive for the visitor's room, so no fixed demo lease is queried here.
+      setPaymentsEnabled(availability.state === "enabled");
       if (availability.state === "disabled") setPayment(PAYMENTS_DISABLED_TITLE);
       else if (availability.state === "unknown") setPayment("暂时无法读取付款");
-      else {
-        // Payments are on: show the latest record on the B02 demo lease, if this renter has one.
-        const items = await listPayments(DEMO_B02_LEASE_ID, S2_USER_ID).then((res) => res.items).catch(() => []);
-        if (controller.signal.aborted || pageEpoch.current !== epoch) return;
-        const latest = items[0];
-        setPayment(latest ? latest.billingMonth + " · " + paymentLabel[latest.status] : "可以发起首月付款");
-      }
     });
     return () => controller.abort();
   }, [detailOpen, refresh]);
@@ -104,10 +94,16 @@ export function StatusPage({ detail, title = "办理进度", view }: { detail?: 
 
   // Overview cards. The "next step" is the first journey step that is not done; it is promoted to the
   // primary card only when its state is known (current or locked), never guessed while loading.
+  // Never report "可以发起首月付款" without knowing there is no payment: unknown stays "付款状态未知".
+  const paymentStep = steps.find((step) => step.href === "/status?view=payment");
+  const paymentStatus = !paymentsEnabled ? payment
+    : paymentStep?.state === "done" ? "付款已确认"
+    : paymentStep?.state === "locked" ? "需先通过收入预检"
+    : "付款状态未知";
   const cards: OverviewCard[] = [
     { key: "precheck", href: "/status?view=precheck", title: "收入预检", status: "在对话里发起，钱包出证", action: "去做收入预检 →" },
     {
-      key: "payment", href: "/status?view=payment", title: "租金付款", status: payment,
+      key: "payment", href: "/status?view=payment", title: "租金付款", status: paymentStatus,
       detail: paymentsDisabled ? PAYMENTS_DISABLED_DETAIL : undefined,
       action: paymentsDisabled ? "查看付款说明 →" : "前往付款 →",
     },

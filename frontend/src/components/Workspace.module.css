@@ -842,3 +842,48 @@ a.journeyStep:hover { border-color: var(--accent); }
 @keyframes skeleton-pulse { to { opacity: .55; } }
 .loadFailed { box-sizing: border-box; max-width: 430px; margin-inline: auto; }
 .loadFailed[data-variant="residency"] { max-width: none; }
+
+/* Masthead "?" button and the ZRent intro dialog (native <dialog>: Esc, inert page, focus return). */
+.mastheadTools { display: inline-flex; align-items: center; gap: 14px; }
+.introButton {
+  display: grid; place-items: center; width: 44px; height: 44px; margin-inline-end: -7px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--gold); cursor: pointer;
+}
+.introButton svg {
+  box-sizing: border-box; width: 30px; height: 30px; padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); border-radius: 50%;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  transition: background-color var(--duration) var(--ease-out), border-color var(--duration) var(--ease-out);
+}
+.introButton:hover svg { background: var(--action-hover); border-color: var(--gold); }
+.introButton:focus-visible { outline-color: var(--gold); outline-offset: 0; }
+.intro {
+  box-sizing: border-box; width: min(32rem, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0;
+  border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--shell) 28%, transparent); overscroll-behavior: contain;
+}
+.intro::backdrop { background: color-mix(in srgb, var(--shell, #191713) 55%, transparent); }
+.introBody { position: relative; padding: 26px 28px 24px; }
+.introBody h2 { margin: 0 44px 12px 0; font-size: var(--fs-lg); font-weight: 600; line-height: 1.3; letter-spacing: -.022em; }
+.introBody p { margin: 0; font-size: var(--fs-md); line-height: 1.75; }
+.introBody h3 { margin: 20px 0 8px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; letter-spacing: .04em; }
+.introSteps, .introTech { margin: 0; padding: 0; list-style: none; font-size: var(--fs-base); line-height: 1.7; }
+.introSteps { display: flex; flex-wrap: wrap; }
+.introSteps li + li::before { content: "→"; content: "→" / ""; margin-inline: 6px; color: var(--accent); }
+.introTech { display: grid; gap: 6px; }
+.introTech strong { font-weight: 650; }
+.introClose {
+  position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer;
+  transition: background-color var(--duration) var(--ease-out), color var(--duration) var(--ease-out);
+}
+.introClose svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.introClose:hover { background: var(--soft); color: var(--ink); }
+@media (max-width: 760px) {
+  .introBody { padding: 20px 18px 18px; }
+  .introBody p { font-size: var(--fs-base); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .intro[open] { animation: introIn var(--duration) var(--ease-out); }
+}
+@keyframes introIn { from { opacity: 0; transform: translateY(6px); } }

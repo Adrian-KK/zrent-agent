@@ -60,6 +60,7 @@ function App() {
   const previousRoute = useRef(route);
   const openFrom = useRef<HTMLAnchorElement | null>(null);
   const main = useRef<HTMLElement>(null);
+  const intro = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");
@@ -175,8 +176,41 @@ function App() {
       <header className={styles.masthead}>
         <div className={styles.mastheadInner}>
           <a href="/" className={styles.brand} aria-label="ZRent 租务助理">ZRent</a>
-          <span className={styles.network}>Concordium 测试网</span>
+          <span className={styles.mastheadTools}>
+            <span className={styles.network}>Concordium 测试网</span>
+            <button type="button" className={styles.introButton} aria-label="ZRent 是什么" aria-haspopup="dialog"
+              aria-controls="zrent-intro" onClick={() => intro.current?.showModal()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 9.25a2.5 2.5 0 1 1 3.4 2.33c-.55.21-.9.73-.9 1.32V14" /><path d="M12 17.25h.01" /></svg>
+            </button>
+          </span>
         </div>
+        {/* Native modal dialog: Esc, inert page and focus return come from the browser; a backdrop click lands on the dialog itself. */}
+        <dialog id="zrent-intro" ref={intro} className={styles.intro} aria-labelledby="zrent-intro-title"
+          onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+          <div className={styles.introBody}>
+            <button type="button" className={styles.introClose} aria-label="关闭简介" onClick={() => intro.current?.close()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>
+            </button>
+            <h2 id="zrent-intro-title">ZRent 是什么</h2>
+            <p>ZRent 是运行在 Concordium 测试网上的租房平台。租客用钱包里的零知识（ZK）凭证完成收入预检、领取居住凭证，不用交出收入金额和证件原件；入住后，同一张居住凭证还能用来办停车、写匿名评价、订设施。</p>
+            <h3>七步流程</h3>
+            <ol className={styles.introSteps}>
+              <li>收入预检</li>
+              <li>首月付款</li>
+              <li>物业确认搬入</li>
+              <li>居住凭证</li>
+              <li>居民停车</li>
+              <li>匿名评价</li>
+              <li>设施预订</li>
+            </ol>
+            <h3>用到的 Concordium 技术</h3>
+            <ul className={styles.introTech}>
+              <li><strong>Concordium ID / Verify and Access</strong>：收入预检和居住资格的零知识核验</li>
+              <li><strong>Agent Registry</strong>：租务 Agent 在链上登记，凭 Badge 核验后才能代办</li>
+              <li><strong>测试网 CCD 付款</strong>：首月租金链上转账，可在区块浏览器查到交易</li>
+            </ul>
+          </div>
+        </dialog>
       </header>
       <div className={styles.layout} data-history-open={historyOpen}>
         <aside className={styles.sidebar}>

@@ -1,7 +1,7 @@
 // Seven-step renter journey. Every lock/unlock is derived from backend-verified records and the
 // payments switch; nothing here hardcodes which step is reachable.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { DEMO_B02_LEASE_ID, getPaymentsAvailability, listPayments } from "../api/payments";
+import { getPaymentsAvailability } from "../api/payments";
 import { listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
 import { getResidency, type Residency } from "../api/residency";
 import styles from "./Workspace.module.css";
@@ -30,7 +30,9 @@ function buildSteps(f: Facts): Step[] {
   const occupancy = f.residency ? f.residency.occupancyStatus === "confirmed" : null;
   const credential = f.residency?.credentialStatus ?? null;
   // Occupancy is only confirmed by the property after a verified payment, so it also proves step 2.
-  const paymentDone = occupancy === true || f.paymentConfirmed === true ? true : f.paymentConfirmed === null ? null : false;
+  // Without a verified pre-check the backend cannot have accepted a payment, so that case is "not paid".
+  const paymentDone = occupancy === true || f.paymentConfirmed === true ? true
+    : precheckDone === false ? false : f.paymentConfirmed === null ? null : false;
   const issued = credential === "issued";
 
   const state = (done: boolean | null, unlocked: boolean | null): StepState => {
@@ -45,7 +47,7 @@ function buildSteps(f: Facts): Step[] {
     {
       label: "首月付款", href: "/status?view=payment",
       state: paymentDone ? "done" : precheckDone === null || paymentDone === null ? "unknown" : state(false, paymentUnlocked),
-      hint: f.payments === "disabled" ? "服务端暂未开放测试网付款" : paymentDone === null ? "暂时读不到付款记录，请稍后刷新" : precheckDone ? "测试网 CCD 付款" : "需先通过收入预检",
+      hint: f.payments === "disabled" ? "服务端暂未开放测试网付款" : paymentDone === null ? "付款状态未知" : precheckDone ? "测试网 CCD 付款" : "需先通过收入预检",
     },
     { label: "物业确认搬入", href: "/status?view=residency", state: state(occupancy, paymentDone), hint: paymentDone ? "等待物业确认" : paymentDone === null ? "付款状态未知" : "需先完成付款" },
     { label: "居住凭证", href: "/status?view=residency", state: state(credential === null ? null : issued, occupancy), hint: occupancy ? "签发后可在钱包查看" : "需先确认搬入" },
@@ -69,14 +71,11 @@ export function useJourneySteps(refresh = 0): Step[] {
       .then((page) => live() && setFacts((f) => ({ ...f, requests: page.items })))
       .catch(() => undefined);
     void getResidency().then((residency) => live() && setFacts((f) => ({ ...f, residency }))).catch(() => undefined);
-    void getPaymentsAvailability().then(async (availability) => {
+    void getPaymentsAvailability().then((availability) => {
       if (!live()) return;
-      setFacts((f) => ({ ...f, payments: availability.state }));
-      if (availability.state !== "enabled") return;
-      // Only the seeded B02 demo lease can be listed without knowing a lease id (see report gap).
-      // A failed lookup must surface as "状态未知", never as "可办理".
-      const items = await listPayments(DEMO_B02_LEASE_ID, S2_USER_ID).then((res) => res.items).catch(() => null);
-      if (live()) setFacts((f) => ({ ...f, paymentConfirmed: items === null ? null : items.some((p) => p.status === "confirmed") }));
+      // GET /api/payments needs a lease id the browser cannot derive for the visitor's room, so the
+      // payment record stays unknown (null) unless occupancy proves it; never probe a fixed demo lease.
+      setFacts((f) => ({ ...f, payments: availability.state, paymentConfirmed: availability.state === "enabled" ? null : false }));
     });
     return () => controller.abort();
   }, [refresh]);

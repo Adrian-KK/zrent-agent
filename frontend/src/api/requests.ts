@@ -1,6 +1,9 @@
 // Browser API client for ZRent request, consent, and proof endpoints.
+// VITE_ZRENT_API wins when non-empty; otherwise production builds call the page's own origin and
+// only the dev server falls back to the local backend. An empty "" counts as unset.
 export const API_BASE =
-  ((import.meta.env.VITE_ZRENT_API as string | undefined)?.trim() || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  ((import.meta.env.VITE_ZRENT_API as string | undefined)?.trim() ||
+    (import.meta.env.PROD ? window.location.origin : "http://127.0.0.1:8000")).replace(/\/+$/, "");
 
 // The confirmation page must use the same local renter as the CLI that created the request.
 export const DEV_USER_ID =
