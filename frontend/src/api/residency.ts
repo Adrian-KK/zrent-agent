@@ -43,3 +43,15 @@ export const MOCK_RESIDENCY: Record<"before" | "pending" | "issued", Residency> 
 export function getResidency(): Promise<Residency> {
   return apiCall("/api/me/residency", {}, B02_USER_ID);
 }
+
+const jsonHeaders = { "Content-Type": "application/json" };
+
+// 租客自助签发居住凭证；资格以后端为准（未付款/没有可签发的入住时返回 404/409）。
+export function issueResidency(): Promise<Residency> {
+  return apiCall("/api/me/residency/issue", { method: "POST", headers: jsonHeaders, body: "{}" }, B02_USER_ID);
+}
+
+// 演示重置：清空当前租客自己的租房记录，之后可以重新租同一间房。
+export function clearHistory(): Promise<{ cleared: boolean; deleted: Record<string, number> }> {
+  return apiCall("/api/me/history/clear", { method: "POST", headers: jsonHeaders, body: "{}" }, B02_USER_ID);
+}

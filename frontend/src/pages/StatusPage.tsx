@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
-import { getResidency, type CredentialStatus } from "../api/residency";
+import { ApiError, listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
+import { clearHistory, getResidency, type CredentialStatus } from "../api/residency";
 import {
   PAYMENTS_DISABLED_DETAIL,
   PAYMENTS_DISABLED_TITLE,
   getPaymentsAvailability,
 } from "../api/payments";
+import { NoticeDetail, type Notice } from "../components/Feedback";
 import { JourneyProgress, useJourneySteps } from "../components/JourneyProgress";
 import { RequestRecord } from "../components/RequestRecord";
+import stage from "../components/StageTwo.module.css";
 import styles from "../components/Workspace.module.css";
 
 const residencyLabel: Record<CredentialStatus, string> = {
-  not_started: "等待物业确认",
+  not_started: "待签发",
   pending_issuance: "居住凭证待签发",
   issued: "居住凭证已签发",
 };
@@ -26,21 +28,45 @@ function moveCardLight(event: PointerEvent<HTMLElement>) {
   card.style.setProperty("--light-y", `${event.clientY - bounds.top}px`);
 }
 
+// Keep the backend's own reason and code; the local text is only for transport failures.
+function backendNotice(err: unknown, fallback: string): Notice {
+  if (err instanceof ApiError) {
+    const ownMessage = err.message && !/^Request failed \(HTTP \d+\)$/.test(err.message);
+    return { message: ownMessage ? err.message : fallback, code: err.code };
+  }
+  return { message: fallback };
+}
+
 interface OverviewCard { key: string; href: string; title: string; status: string; detail?: string; action: string }
 
-export function StatusPage({ detail, title = "办理进度", view }: { detail?: ReactNode; title?: string; view?: string }) {
+interface StatusPageProps { detail?: ReactNode; title?: string; view?: string }
+
+// A confirmed clear remounts the view, so no pre-clear rows, cursor, residency label or journey facts
+// survive; the new view starts from its loading/unknown state and keeps the "已清空" confirmation.
+export function StatusPage(props: StatusPageProps) {
+  const [clearCount, setClearCount] = useState(0);
+  return <StatusView key={clearCount} {...props} cleared={clearCount > 0}
+    onCleared={() => setClearCount((count) => count + 1)} />;
+}
+
+function StatusView({ detail, title = "办理进度", view, cleared, onCleared }:
+  StatusPageProps & { cleared: boolean; onCleared: () => void }) {
   const [requests, setRequests] = useState<RequestSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [residency, setResidency] = useState<string>("正在读取入住状态…");
+  const [residencyFailed, setResidencyFailed] = useState(false);
   const detailOpen = !!detail;
   const [payment, setPayment] = useState("正在读取付款…");
   const [paymentsDisabled, setPaymentsDisabled] = useState(false);
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
   const pageEpoch = useRef(0);
   const steps = useJourneySteps(refresh);
+  const clearDialog = useRef<HTMLDialogElement>(null);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<Notice | null>(null);
 
   useEffect(() => {
     const epoch = ++pageEpoch.current;
@@ -57,10 +83,13 @@ export function StatusPage({ detail, title = "办理进度", view }: { detail?: 
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
+    setResidencyFailed(false);
     void getResidency().then((data) => {
       if (!controller.signal.aborted) setResidency(residencyLabel[data.credentialStatus]);
     }).catch(() => {
-      if (!controller.signal.aborted) setResidency("暂时无法读取入住状态");
+      if (controller.signal.aborted) return;
+      setResidency("暂时无法读取入住状态");
+      setResidencyFailed(true);
     });
     void getPaymentsAvailability().then((availability) => {
       if (controller.signal.aborted || pageEpoch.current !== epoch) return;
@@ -89,6 +118,28 @@ export function StatusPage({ detail, title = "办理进度", view }: { detail?: 
       if (pageEpoch.current === epoch) setError(true);
     } finally {
       if (pageEpoch.current === epoch) setLoading(false);
+    }
+  }
+
+  function openClearDialog() {
+    setClearError(null);
+    if (!clearDialog.current?.open) clearDialog.current?.showModal();
+  }
+
+  async function clearAll() {
+    if (clearing) return;
+    setClearing(true);
+    setClearError(null);
+    try {
+      await clearHistory();
+      clearDialog.current?.close();
+      // Drop the old view and re-fetch requests, residency, payment availability and journey steps.
+      onCleared();
+    } catch (err) {
+      // Keep the dialog open with the backend's reason; page state stays as is.
+      setClearError(backendNotice(err, "暂时无法连接服务，请稍后重试。"));
+    } finally {
+      setClearing(false);
     }
   }
 
@@ -153,7 +204,39 @@ export function StatusPage({ detail, title = "办理进度", view }: { detail?: 
             </section>
           )}
           <section className={styles.ledger} aria-labelledby="request-history-title">
-            <header className={styles.asideHeader}><h2 id="request-history-title">申请历史</h2></header>
+            <header className={styles.asideHeader}>
+              <h2 id="request-history-title">申请历史</h2>
+              <button type="button" className={styles.secondary} onClick={openClearDialog} disabled={clearing}>
+                {clearing ? "正在清空…" : "清空历史"}
+              </button>
+            </header>
+            {cleared && <p className={styles.feedback} role="status">已清空，可以重新租房。</p>}
+            {cleared && residencyFailed && <p className={styles.feedback} role="alert">暂时无法读取入住状态。{" "}
+              <button type="button" className={styles.textAction} onClick={() => setRefresh((count) => count + 1)}>重试</button>
+            </p>}
+            {/* Same native modal pattern as the homepage intro; Esc / backdrop click = 取消. */}
+            <dialog ref={clearDialog} className={styles.intro} aria-labelledby="clear-history-text"
+              onCancel={(event) => { if (clearing) event.preventDefault(); }}
+              onClick={(event) => { if (event.target === event.currentTarget && !clearing) event.currentTarget.close(); }}>
+              <div className={styles.introBody}>
+                <p id="clear-history-text">确定要清空吗？此操作会删除你的租房记录，之后可以重新租同一间房。</p>
+                {clearError && (
+                  <div className={styles.feedback} role="alert">
+                    {clearError.message}
+                    <NoticeDetail code={clearError.code} />
+                  </div>
+                )}
+                <div className={stage.actions}>
+                  <button type="button" className={stage.danger} onClick={() => void clearAll()} disabled={clearing}>
+                    {clearing ? "正在清空…" : "确定清空"}
+                  </button>
+                  <button type="button" className={stage.secondary} onClick={() => clearDialog.current?.close()}
+                    disabled={clearing}>
+                    取消
+                  </button>
+                </div>
+              </div>
+            </dialog>
             {error && <p className={styles.feedback} role="alert">暂时无法读取申请历史。{" "}
               <button type="button" className={styles.textAction} onClick={() => setRefresh((count) => count + 1)}>重试</button>
             </p>}

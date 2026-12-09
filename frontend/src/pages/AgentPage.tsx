@@ -387,6 +387,7 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
             </button>}
             {!turns.length && !loadingHistory && (
               <div className={styles.welcome}>
+                <img src="/zrent-logo.webp" alt="ZRent" style={{ width: "min(120px, 32vw)", height: "auto", display: "block", marginBottom: 12 }} />
                 <h2>你好，我是 ZRent 租务助理</h2>
                 <p className={styles.welcomeIntro}>
                   ZRent 帮你在 ZRent Harbor 办完租房全流程：租房收入预检、首月付款、搬入、居住凭证、居民停车、匿名评价和设施预订。
