@@ -124,10 +124,6 @@ export function PaymentPage() {
   const [manualTxHash, setManualTxHash] = useState("");
   const [manualPayer, setManualPayer] = useState("");
 
-  useEffect(() => {
-    document.title = "ZRent · Testnet Rent Payment";
-  }, []);
-
   async function refreshHistory(targetLeaseId: string | null = leaseId) {
     if (!targetLeaseId) return [];
     try {
@@ -267,7 +263,7 @@ export function PaymentPage() {
         if (existing) {
           setPayment(existing);
           syncUrlPaymentId(existing.paymentId);
-          setWalletNotice("Loaded your existing payment intent for this billing month.");
+          setWalletNotice("本月已有一笔付款单，已为你打开，不用重复创建。");
           return;
         }
       }
@@ -291,11 +287,11 @@ export function PaymentPage() {
 
       switch (res.kind) {
         case "unavailable":
-          setWalletNotice("Concordium Browser Wallet not detected. Please install and unlock the extension.");
+          setWalletNotice("没有检测到 Concordium 浏览器钱包。请先安装并解锁钱包扩展，再点付款。");
           return;
         case "error":
           setWalletNotice(
-            `Wallet error: ${res.message}. If you already signed a transfer, check wallet activity before retrying.`,
+            `钱包返回错误：${res.message}。如果你已经在钱包里签过名，请先查看钱包里的交易记录，确认没有转出再重试。`,
           );
           return;
         case "cancelled": {
@@ -305,10 +301,10 @@ export function PaymentPage() {
             setPayment(cancelled);
             void refreshHistory(cancelled.leaseId);
             setWalletNotice(
-              "You declined the transfer in your wallet. This payment intent is now marked cancelled and rent remains unpaid.",
+              "你在钱包里拒绝了这笔转账，付款单已取消，租金仍未支付。需要时可以重新创建。",
             );
           } else {
-            setWalletNotice("Transfer prompt was dismissed.");
+            setWalletNotice("钱包确认窗口已关闭。交易已提交过，正在等待链上校验。");
           }
           return;
         }
@@ -408,13 +404,13 @@ export function PaymentPage() {
 
   return (
     <div className={styles.page}>
-      <section className={styles.card} aria-label="Testnet Rent Payment Setup">
+      <section className={styles.card} aria-label="首月租金付款">
         <header className={styles.header}>
           <span className={styles.tag}>首月租金 · Concordium 测试网</span>
           <span className={styles.status}>租客：{S2_USER_ID}</span>
         </header>
 
-        <h1 className={styles.title}>首月租金测试付款</h1>
+        <h2 className={styles.title}>首月租金测试付款</h2>
         <p className={styles.subtitle}>
           房源和金额根据你已通过的收入预检自动带出。演示换算：<strong>1 CCD = $1,000</strong>，最终金额以服务端报价为准。
           付款金额和账户在测试网上公开；收入与居住信息仍通过零知识证明保密。
@@ -484,7 +480,7 @@ export function PaymentPage() {
       </section>
 
       {payment && (
-        <section className={styles.card} aria-label="Active Payment Intent">
+        <section className={styles.card} aria-label="当前付款单">
           <header className={styles.header}>
             <span
               className={
@@ -495,53 +491,30 @@ export function PaymentPage() {
                     : styles.tagAmber
               }
             >
-              Payment · {payment.status.toUpperCase()}
+              付款单 · {paymentStatusLabel(payment)}
             </span>
             <span className={styles.status}>
-              Unit {payment.roomId} · {payment.billingMonth}
+              房源 {payment.roomId} · {payment.billingMonth} 月租金
             </span>
           </header>
 
-          <h2 className={styles.title}>{payment.amountCcd} Testnet CCD</h2>
+          <h2 className={styles.title}>{payment.amountCcd} 测试网 CCD</h2>
           <p className={styles.subtitle}>
-            Server-quoted amount ({payment.amountMicroCcd.toLocaleString("en-US")} micro-CCD). You always confirm and
-            sign directly in your Concordium Browser Wallet.
+            金额由服务端报价。付款时会打开你的 Concordium 浏览器钱包，由你本人核对并签名，ZRent 不会代你转账。
           </p>
 
           <dl className={styles.rows}>
             <div>
-              <dt>Payment ID</dt>
-              <dd className={styles.mono}>{payment.paymentId}</dd>
+              <dt>收款方</dt>
+              <dd>物业收款账户</dd>
             </div>
             <div>
-              <dt>Lease / Income Request</dt>
-              <dd className={styles.mono}>
-                {payment.leaseId} · {payment.requestId}
-              </dd>
-            </div>
-            <div>
-              <dt>Property Recipient</dt>
-              <dd className={styles.mono}>{payment.recipient}</dd>
-            </div>
-            <div>
-              <dt>Memo (ASCII)</dt>
+              <dt>付款备注</dt>
               <dd className={styles.mono}>{payment.memo}</dd>
             </div>
-            {memoCborHex && (
-              <div>
-                <dt>Memo (CBOR Hex)</dt>
-                <dd className={styles.mono}>{memoCborHex}</dd>
-              </div>
-            )}
-            {payment.transactionHash && (
-              <div>
-                <dt>Transaction Hash</dt>
-                <dd className={styles.mono}>{payment.transactionHash}</dd>
-              </div>
-            )}
             {payment.confirmedAt && (
               <div>
-                <dt>Confirmed At</dt>
+                <dt>确认时间</dt>
                 <dd>{formatDateTime(payment.confirmedAt)}</dd>
               </div>
             )}
@@ -550,10 +523,10 @@ export function PaymentPage() {
           {payment.status === "pending" && !payment.transactionHash && (
             <>
               <div className={styles.bannerWaiting} role="status">
-                <strong>Ready for Wallet Signature</strong>
+                <strong>待付款：请在钱包里确认</strong>
                 <span>
-                  Review the recipient address, <strong>{payment.amountCcd} CCD</strong> amount, and encoded memo, then
-                  sign <code>TransferWithMemo</code> in your Concordium wallet.
+                  点下方按钮后，钱包会弹出转账确认。请核对收款地址、金额 <strong>{payment.amountCcd} CCD</strong> 和付款备注，
+                  确认无误再签名。签名后这里会自动开始校验。
                 </span>
                 {walletNotice && <span>{walletNotice}</span>}
               </div>
@@ -565,7 +538,7 @@ export function PaymentPage() {
                   onClick={handlePayWithWallet}
                   disabled={busy !== null}
                 >
-                  {busy === "wallet" ? "Confirm in Concordium Wallet…" : `Pay ${payment.amountCcd} CCD with Wallet`}
+                  {busy === "wallet" ? "请在 Concordium 钱包里确认…" : `用钱包支付 ${payment.amountCcd} CCD`}
                 </button>
                 {!confirmCancel && (
                   <button
@@ -594,20 +567,20 @@ export function PaymentPage() {
               )}
 
               <details className={styles.details}>
-                <summary>Already transferred in wallet? Submit transaction hash manually</summary>
+                <summary>已经在钱包里转过账？手动提交交易编号</summary>
                 <form onSubmit={handleManualSubmit}>
                   <div className={styles.field}>
-                    <label htmlFor="manual-tx">Transaction Hash (64-hex)</label>
+                    <label htmlFor="manual-tx">交易哈希（64 位十六进制）</label>
                     <input
                       id="manual-tx"
                       className={`${styles.input} ${styles.mono}`}
                       value={manualTxHash}
                       onChange={(e) => setManualTxHash(e.target.value)}
-                      placeholder="64-character hex hash"
+                      placeholder="在钱包交易记录里复制"
                     />
                   </div>
                   <div className={styles.field}>
-                    <label htmlFor="manual-payer">Payer Account Address (50-char Base58)</label>
+                    <label htmlFor="manual-payer">付款账户地址（50 位，以 3 开头）</label>
                     <input
                       id="manual-payer"
                       className={`${styles.input} ${styles.mono}`}
@@ -617,7 +590,7 @@ export function PaymentPage() {
                     />
                   </div>
                   <button type="submit" className={styles.secondary} disabled={busy !== null}>
-                    {busy === "report" ? "Submitting…" : "Report Transaction Hash"}
+                    {busy === "report" ? "正在提交…" : "提交交易编号"}
                   </button>
                 </form>
               </details>
@@ -626,15 +599,15 @@ export function PaymentPage() {
 
           {payment.status === "pending" && payment.transactionHash && (
             <div className={styles.bannerWaiting} role="status">
-              <strong>Verifying on Concordium Testnet…</strong>
+              <strong>校验中：正在测试网上核对这笔转账</strong>
               <span>
-                Transaction submitted. The backend is verifying finality, recipient, micro-CCD amount, and CBOR memo
-                (auto-refreshing every 3s). Do not send a second transfer.
+                交易已提交。系统正在确认转账已上链、收款方和金额都对得上，页面每 3 秒自动刷新。
+                请不要再转第二笔。
               </span>
               {payment.explorerUrl && (
                 <span>
                   <a className={styles.link} href={payment.explorerUrl} target="_blank" rel="noreferrer">
-                    View pending transaction on CCDExplorer ↗
+                    在区块浏览器查看这笔交易 ↗
                   </a>
                 </span>
               )}
@@ -644,15 +617,14 @@ export function PaymentPage() {
           {payment.status === "confirmed" && (
             <>
               <div className={styles.bannerSuccess} role="status">
-                <strong>Rent Payment Confirmed on Testnet</strong>
+                <strong>已确认：首月租金已付清</strong>
                 <span>
-                  Backend verified {payment.amountCcd} CCD transfer finality and memo match. Property can now confirm
-                  occupancy and issue your Residence credential.
+                  {payment.amountCcd} CCD 已到账并通过校验。下一步：等待物业确认搬入，之后会为你签发居住凭证。
                 </span>
                 {payment.explorerUrl && (
                   <span>
                     <a className={styles.link} href={payment.explorerUrl} target="_blank" rel="noreferrer">
-                      View receipt on CCDExplorer ↗
+                      在区块浏览器查看付款回执 ↗
                     </a>
                   </span>
                 )}
@@ -668,10 +640,9 @@ export function PaymentPage() {
           {payment.status === "cancelled" && (
             <>
               <div className={styles.bannerWarn} role="status">
-                <strong>Payment Cancelled</strong>
+                <strong>已取消：这笔付款单已作废</strong>
                 <span>
-                  This payment intent was cancelled. Rent remains unpaid
-                  and occupancy cannot be confirmed until a valid payment is completed.
+                  租金仍未支付，物业暂时无法确认搬入。需要时可以重新创建一笔付款单。
                 </span>
                 <NoticeDetail code={payment.failureCode ?? "wallet_cancelled"} />
               </div>
@@ -686,9 +657,9 @@ export function PaymentPage() {
           {payment.status === "failed" && (
             <>
               <div className={styles.bannerError} role="status">
-                <strong>Payment Verification Failed</strong>
+                <strong>校验未通过：这笔转账没有被认可</strong>
                 <span>
-                  The reported transaction did not match this payment intent or was rejected on-chain.
+                  提交的交易和这张付款单对不上（收款方、金额或备注不一致），或在链上被拒绝。租金仍未支付，请重新创建付款单后再付。
                 </span>
                 <NoticeDetail code={payment.failureCode ?? "verification_failed"} />
               </div>
@@ -700,18 +671,62 @@ export function PaymentPage() {
             </>
           )}
 
-          <p className={styles.meta}>
-            Payment {payment.paymentId} · Network: {payment.network} (simulation) · Refresh safe via URL query
-          </p>
+          <details className={styles.details}>
+            <summary>技术详情</summary>
+            <dl className={styles.rows}>
+              <div>
+                <dt>状态码</dt>
+                <dd className={styles.mono}>{payment.status}</dd>
+              </div>
+              <div>
+                <dt>付款单编号</dt>
+                <dd className={styles.mono}>{payment.paymentId}</dd>
+              </div>
+              <div>
+                <dt>租约 / 收入预检</dt>
+                <dd className={styles.mono}>
+                  {payment.leaseId} · {payment.requestId}
+                </dd>
+              </div>
+              <div>
+                <dt>收款地址</dt>
+                <dd className={styles.mono}>{payment.recipient}</dd>
+              </div>
+              <div>
+                <dt>金额（micro-CCD）</dt>
+                <dd className={styles.mono}>{payment.amountMicroCcd.toLocaleString("en-US")}</dd>
+              </div>
+              {memoCborHex && (
+                <div>
+                  <dt>CBOR memo（十六进制）</dt>
+                  <dd className={styles.mono}>{memoCborHex}</dd>
+                </div>
+              )}
+              <div>
+                <dt>交易类型</dt>
+                <dd className={styles.mono}>TransferWithMemo</dd>
+              </div>
+              {payment.transactionHash && (
+                <div>
+                  <dt>交易哈希</dt>
+                  <dd className={styles.mono}>{payment.transactionHash}</dd>
+                </div>
+              )}
+              <div>
+                <dt>网络</dt>
+                <dd className={styles.mono}>{payment.network}</dd>
+              </div>
+            </dl>
+          </details>
         </section>
       )}
 
       {history.length > 0 && leaseId && (
-        <section className={styles.card} aria-label="Lease Payment History">
+        <section className={styles.card} aria-label="本租约付款记录">
           <header className={styles.header}>
-            <span className={styles.tag}>Lease Payments ({leaseId})</span>
+            <span className={styles.tag}>本租约付款记录</span>
             <button type="button" className={styles.secondary} onClick={() => refreshHistory(leaseId)}>
-              Refresh
+              刷新
             </button>
           </header>
           <div className={styles.historyList}>
@@ -719,10 +734,10 @@ export function PaymentPage() {
               <div key={item.paymentId} className={styles.historyRow}>
                 <div>
                   <strong>
-                    {item.amountCcd} CCD · {item.status}
+                    {item.amountCcd} CCD · {paymentStatusLabel(item)}
                   </strong>
                   <div className={styles.meta} style={{ marginTop: 2 }}>
-                    {item.paymentId} · {item.billingMonth}
+                    {item.billingMonth} · {item.paymentId}
                   </div>
                 </div>
                 <button
@@ -733,7 +748,7 @@ export function PaymentPage() {
                     syncUrlPaymentId(item.paymentId);
                   }}
                 >
-                  Open
+                  查看
                 </button>
               </div>
             ))}
@@ -742,4 +757,19 @@ export function PaymentPage() {
       )}
     </div>
   );
+}
+
+function paymentStatusLabel(p: Payment): string {
+  switch (p.status) {
+    case "pending":
+      return p.transactionHash ? "校验中" : "待付款";
+    case "confirmed":
+      return "已确认";
+    case "cancelled":
+      return "已取消";
+    case "failed":
+      return "校验未通过";
+    default:
+      return "状态未知";
+  }
 }

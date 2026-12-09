@@ -130,9 +130,11 @@ function App() {
     return () => transition?.cancel();
   }, [pathname, route, showStatus, threadDetail, notFound]);
 
+  // The tab title is owned here only (sub-pages no longer set it), and is re-applied on every route
+  // change so switching between aliases such as /residency → /b02 never leaves a stale title.
   useEffect(() => {
     document.title = "ZRent · " + pageTitle;
-  }, [pageTitle]);
+  }, [pageTitle, route]);
 
   const detail = threadDetail ? (
     <section className={styles.detail} key={route} aria-label="收入预检确认卡">

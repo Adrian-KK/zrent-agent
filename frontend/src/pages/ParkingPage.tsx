@@ -75,10 +75,6 @@ export function ParkingPage() {
   const [error, setError] = useState<Notice | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    document.title = "ZRent · Resident Parking Eligibility";
-  }, []);
-
   async function refreshHistory() {
     const sequence = ++historySequence.current;
     setHistoryStatus("loading");
@@ -181,10 +177,10 @@ export function ParkingPage() {
       const result = await requestWalletProof(challenge);
       switch (result.kind) {
         case "unavailable":
-          setWalletNotice("Concordium Browser Wallet not detected. Please install and unlock the extension.");
+          setWalletNotice("没有检测到 Concordium 浏览器钱包。请先安装并解锁钱包扩展，再点“打开钱包”。");
           return;
         case "error":
-          setWalletNotice(`Wallet error: ${result.message}. You can retry while the challenge is valid.`);
+          setWalletNotice(`钱包返回错误：${result.message}。本次核验请求仍在有效期内，可以直接重试。`);
           return;
         case "cancelled": {
           const updated = await postWalletOutcome(requestId, "user_cancelled", S2_USER_ID);
@@ -207,7 +203,7 @@ export function ParkingPage() {
         } catch {
           /* keep notice */
         }
-        setWalletNotice("Concordium verifier is temporarily unavailable. Your challenge is preserved — please retry.");
+        setWalletNotice("核验服务暂时不可用，本次请求已保留，请稍后重试。");
         return;
       }
       showError(err);
@@ -272,6 +268,8 @@ export function ParkingPage() {
     }
   }
 
+  const zone = request?.data.zoneId ?? selectedZone;
+
   return (
     <div className={workspace.parkingLayout} data-request-open={!!request}>
       <section className={workspace.parkingForm} aria-labelledby="parking-title">
@@ -323,62 +321,33 @@ export function ParkingPage() {
             <span>{error.message}</span>
             <NoticeDetail code={error.code} />
             <span>
-              Make sure occupancy is confirmed and your Residence credential is issued (
+              办理停车前，需要物业已确认入住并为你签发居住凭证。{" "}
               <a className={styles.link} href="/status?view=residency">
-                check Residency Status
+                查看入住凭证 →
               </a>
-              ).
             </span>
           </div>
         )}
       </section>
 
       {request && view && (
-        <section className={styles.card} aria-label="Active Parking Request">
+        <section className={styles.card} aria-label="当前停车申请">
           <header className={styles.header}>
-            <span className={styles.tag}>Zone {request.data.zoneId ?? selectedZone} Request</span>
-            <span className={styles.status}>
-              {request.businessStatus} · {request.proofStatus}
-            </span>
+            <span className={styles.tag}>{zone} 区停车申请</span>
+            <span className={styles.status}>{statusLabel(request)}</span>
           </header>
 
-          <h2 className={styles.title}>Parking Zone {request.data.zoneId ?? selectedZone}</h2>
+          <h2 className={styles.title}>{zone} 区普通停车资格</h2>
           <p className={styles.subtitle}>
-            Statement: <code>AttributeInSet(buildingId ∈ Zone {request.data.zoneId ?? selectedZone})</code>
+            用钱包里的居住凭证证明“我住在 {zone} 区的楼栋里”。只证明这一点，不会透露你的具体楼栋、房号或其他信息。
           </p>
-
-          <dl className={styles.rows}>
-            <div>
-              <dt>Request ID</dt>
-              <dd className={styles.mono}>{request.requestId}</dd>
-            </div>
-            <div>
-              <dt>Rule Version</dt>
-              <dd>{request.data.ruleVersion}</dd>
-            </div>
-            {proof && (
-              <div>
-                <dt>Allowed Buildings</dt>
-                <dd className={styles.mono}>
-                  {proof.statement.type === "AttributeInSet" ? proof.statement.set.join(", ") : "-"}
-                </dd>
-              </div>
-            )}
-            {request.data.receiptId && (
-              <div>
-                <dt>Verification Receipt</dt>
-                <dd className={styles.mono}>{request.data.receiptId}</dd>
-              </div>
-            )}
-          </dl>
 
           {view === "confirm" && (
             <>
               <div className={styles.bannerWaiting} role="status">
-                <strong>Step 1 · Confirm Purpose</strong>
+                <strong>第 1 步 · 确认用途</strong>
                 <span>
-                  Confirm that you want to prove Residence membership in Zone {request.data.zoneId ?? selectedZone}{" "}
-                  parking. A fresh single-use ZK challenge will be generated.
+                  确认你要为 {zone} 区停车核验居住资格。确认后会生成一次性的核验请求，并打开 Concordium 钱包。
                 </span>
               </div>
               <div className={styles.actions}>
@@ -388,7 +357,7 @@ export function ParkingPage() {
                   onClick={handleConfirmAndProve}
                   disabled={busy !== null}
                 >
-                  {busy === "confirm" ? "Confirming…" : "Confirm & Open Concordium Wallet"}
+                  {busy === "confirm" ? "正在确认…" : "确认并打开 Concordium 钱包"}
                 </button>
               </div>
             </>
@@ -397,16 +366,16 @@ export function ParkingPage() {
           {view === "waiting" && (
             <>
               <div className={styles.bannerWaiting} role="status">
-                <strong>Step 2 · Present Residence Proof in Wallet</strong>
+                <strong>第 2 步 · 在钱包里出示居住证明</strong>
                 <span>
-                  Approve the ZK set-membership proof in Concordium Browser Wallet.
+                  请在 Concordium 浏览器钱包里同意出示证明。
                   {proof && <> 本次请求有效至 <Deadline iso={proof.expiresAt} /></>}
                 </span>
                 {request.proofStatus === "user_cancelled" && (
-                  <span>You cancelled the wallet prompt. Click below to retry with the same challenge.</span>
+                  <span>你关闭了钱包窗口。本次请求仍有效，点下方按钮重试即可。</span>
                 )}
                 {request.proofStatus === "service_error" && (
-                  <span>Verifier temporarily unavailable. Your challenge is still active — retry below.</span>
+                  <span>核验服务暂时不可用，本次请求仍有效，请点下方按钮重试。</span>
                 )}
                 {walletNotice && <span>{walletNotice}</span>}
               </div>
@@ -417,13 +386,13 @@ export function ParkingPage() {
                   onClick={() => openWallet(request.requestId)}
                   disabled={busy !== null}
                 >
-                  {busy === "wallet" ? "Waiting for Wallet…" : "Open Concordium Wallet"}
+                  {busy === "wallet" ? "等待钱包确认…" : "打开 Concordium 钱包"}
                 </button>
               </div>
 
               {import.meta.env.DEV && new URLSearchParams(location.search).get("dev") === "1" && (
                 <details className={styles.details}>
-                  <summary>Dev Simulation Controls</summary>
+                  <summary>开发模拟（仅开发环境）</summary>
                   <div className={styles.devButtons}>
                     <button
                       type="button"
@@ -447,21 +416,18 @@ export function ParkingPage() {
 
           {view === "verified" && (
             <div className={styles.bannerSuccess} role="status">
-              <strong>Eligible for Zone {request.data.zoneId ?? selectedZone} General Parking</strong>
+              <strong>核验通过：你可以在 {zone} 区普通车位停车</strong>
               <span>
-                Your Residence ZK proof passed Concordium verification. Note: confirmed eligibility does not
-                automatically assign a specific parking stall.
+                居住证明已通过校验。注意：这只代表你有资格，不会自动分配固定车位。
               </span>
             </div>
           )}
 
           {view === "not_obtained" && (
             <div className={styles.bannerWarn} role="status">
-              <strong>Proof Not Obtained</strong>
+              <strong>未能出示证明：你的居住凭证不在 {zone} 区范围内</strong>
               <span>
-                Your wallet could not generate a qualifying Residence proof for Zone{" "}
-                {request.data.zoneId ?? selectedZone} (for example, a B02 resident applying for Zone A). Select another
-                zone above to start a new request.
+                钱包无法为 {zone} 区生成符合条件的证明（例如 B02 住户申请 A 区）。请在上方换一个区域，重新发起申请。
               </span>
             </div>
           )}
@@ -470,15 +436,51 @@ export function ParkingPage() {
             <div className={styles.bannerError} role="status">
               <strong>
                 {view === "expired"
-                  ? "Challenge expired — please start a new parking request."
-                  : "Verification failed — please start a new parking request."}
+                  ? "核验请求已过期，请重新发起停车申请。"
+                  : "核验未通过，请重新发起停车申请。"}
               </strong>
             </div>
           )}
 
-          <p className={styles.meta}>
-            Request {request.requestId} · Version {request.version} · Refresh safe via URL query
-          </p>
+          <details className={styles.details}>
+            <summary>技术详情</summary>
+            <dl className={styles.rows}>
+              <div>
+                <dt>申请编号</dt>
+                <dd className={styles.mono}>{request.requestId}</dd>
+              </div>
+              <div>
+                <dt>状态码</dt>
+                <dd className={styles.mono}>{request.businessStatus} · {request.proofStatus}</dd>
+              </div>
+              <div>
+                <dt>证明语句</dt>
+                <dd className={styles.mono}>AttributeInSet(buildingId ∈ Zone {zone})</dd>
+              </div>
+              {proof && (
+                <div>
+                  <dt>允许的楼栋</dt>
+                  <dd className={styles.mono}>
+                    {proof.statement.type === "AttributeInSet" ? proof.statement.set.join(", ") : "-"}
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>Rule Version</dt>
+                <dd className={styles.mono}>{request.data.ruleVersion}</dd>
+              </div>
+              {request.data.receiptId && (
+                <div>
+                  <dt>核验回执</dt>
+                  <dd className={styles.mono}>{request.data.receiptId}</dd>
+                </div>
+              )}
+              <div>
+                <dt>记录版本（Version）</dt>
+                <dd className={styles.mono}>{request.version}</dd>
+              </div>
+            </dl>
+          </details>
         </section>
       )}
 

@@ -706,6 +706,8 @@
 
 /* Confirmation card header: history entry + close (hides card only). */
 .detailActions { display: inline-flex; align-items: center; gap: 8px; }
+/* "历史" in the confirmation-card header: keep the hit area at least 44x44 on every viewport. */
+.detailActions .textAction { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .closeCard {
   display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
   color: var(--muted); font-size: 1.4rem; line-height: 1; text-decoration: none;

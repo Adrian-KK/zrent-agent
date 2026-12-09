@@ -25,6 +25,7 @@ import {
 import { requestWalletProof } from "../wallet/concordium";
 import { Deadline, NoticeDetail, toNotice, type Notice } from "../components/Feedback";
 import styles from "../components/StageTwo.module.css";
+import { statusLabel } from "../components/RequestRecord";
 
 function consentKey(requestId: string, version: number, contentVersion: number): string {
   const storageKey = `zrent:review:consent:${requestId}:${version}:v${contentVersion}`;
@@ -119,10 +120,6 @@ export function ReviewsPage() {
   const [error, setError] = useState<Notice | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    document.title = "ZRent · Anonymous Resident Reviews";
-  }, []);
-
   async function refreshPublicReviews(appendCursor?: string | null) {
     setLoadingPublic(true);
     try {
@@ -167,7 +164,7 @@ export function ReviewsPage() {
             draftId,
             draftVersion,
             requestId: req.requestId,
-            bodyPreview: cached?.body ?? "(Saved draft restored from backend)",
+            bodyPreview: cached?.body ?? "（已从服务端恢复保存的草稿）",
           });
         }
       })
@@ -286,10 +283,10 @@ export function ReviewsPage() {
       const result = await requestWalletProof(challenge);
       switch (result.kind) {
         case "unavailable":
-          setWalletNotice("Concordium Browser Wallet not detected. Please install and unlock the extension.");
+          setWalletNotice("没有检测到 Concordium 浏览器钱包。请先安装并解锁钱包扩展，再点“打开钱包”。");
           return;
         case "error":
-          setWalletNotice(`Wallet error: ${result.message}. You can retry while the challenge is valid.`);
+          setWalletNotice(`钱包返回错误：${result.message}。本次验证请求仍在有效期内，可以直接重试。`);
           return;
         case "cancelled": {
           setRequest(await postWalletOutcome(requestId, "user_cancelled", S2_USER_ID));
@@ -312,7 +309,7 @@ export function ReviewsPage() {
         } catch {
           /* keep notice */
         }
-        setWalletNotice("Concordium verifier is temporarily unavailable. Your challenge is preserved — retry below.");
+        setWalletNotice("验证服务暂时不可用，本次请求已保留，请点下方按钮重试。");
         return;
       }
       showError(err);
@@ -377,24 +374,24 @@ export function ReviewsPage() {
 
   return (
     <div className={styles.page}>
-      <section className={styles.card} aria-label="Write Anonymous Resident Review">
+      <section className={styles.card} aria-label="写一条住户匿名评价">
         <header className={styles.header}>
-          <span className={styles.tag}>Anonymous Review · 18-Building ZK Proof</span>
-          <span className={styles.status}>Community: {DEMO_COMMUNITY_ID}</span>
+          <span className={styles.tag}>住户匿名评价</span>
+          <span className={styles.status}>社区：{DEMO_COMMUNITY_ID}</span>
         </header>
 
-        <h1 className={styles.title}>Write a Verified Resident Review</h1>
+        <h2 className={styles.title}>写一条已验证的住户评价</h2>
         <p className={styles.subtitle}>
-          Prove you hold an active Residence credential across all 18 buildings of ZRent Harbor. Your building, unit
-          number, and account identity stay hidden from public readers. Parking receipts cannot publish a review.
+          发布前需要用钱包里的居住凭证证明你是本社区住户。只证明“住在社区 18 栋楼之一”，你的楼栋、房号和账户身份都不会公开。
+          停车核验记录不能代替居住凭证发布评价。
         </p>
 
         <div className={styles.field}>
-          <label htmlFor="review-body">Review Content</label>
+          <label htmlFor="review-body">评价内容</label>
           <textarea
             id="review-body"
             className={styles.textarea}
-            placeholder="Share your honest experience about property service, maintenance, living environment, or safety..."
+            placeholder="说说你对物业服务、维修、居住环境或安全的真实感受…"
             value={body}
             onChange={(e) => setBody(e.target.value)}
             disabled={busy !== null || view === "published"}
@@ -448,10 +445,9 @@ export function ReviewsPage() {
 
         {isDirty && (
           <div className={styles.bannerWarn} role="status" style={{ marginTop: 12 }}>
-            <strong>Draft Modified</strong>
+            <strong>草稿已修改，尚未保存</strong>
             <span>
-              Editing the text or tags requires saving a new draft version, which invalidates any previous unfinished
-              proof challenge.
+              改了内容或分类后，需要重新保存草稿；之前没完成的身份验证会作废，保存后重新验证即可。
             </span>
           </div>
         )}
@@ -466,33 +462,26 @@ export function ReviewsPage() {
       </section>
 
       {draft && request && view && (
-        <section className={styles.card} aria-label="Review Verification Step">
+        <section className={styles.card} aria-label="住户身份验证">
           <header className={styles.header}>
-            <span className={styles.tag}>Review Draft</span>
-            <details className={styles.meta} style={{ marginTop: 0 }}>
-              <summary>详情</summary>
-              {draft.draftId} · v{draft.draftVersion} · {request.businessStatus} · {request.proofStatus}
-            </details>
+            <span className={styles.tag}>评价草稿</span>
+            <span className={styles.status}>{statusLabel(request)}</span>
           </header>
 
-          <h2 className={styles.title}>Confirm & Verify Resident Status</h2>
+          <h2 className={styles.title}>确认草稿并验证住户身份</h2>
           <p className={styles.subtitle}>
-            Locks the exact saved draft version so the published review matches what you approved in your wallet.
+            验证会锁定你保存的这一版草稿，公开发布的内容和你在钱包里确认的完全一致。
           </p>
 
           <dl className={styles.rows}>
             <div>
-              <dt>Draft Preview</dt>
+              <dt>草稿预览</dt>
               <dd>{draft.bodyPreview}</dd>
-            </div>
-            <div>
-              <dt>Request ID</dt>
-              <dd className={styles.mono}>{request.requestId}</dd>
             </div>
             {proof && proof.statement.type === "AttributeInSet" && (
               <div>
-                <dt>Community Anonymity Set</dt>
-                <dd>{proof.statement.set.length} buildings (A01–E02)</dd>
+                <dt>匿名范围</dt>
+                <dd>社区全部 {proof.statement.set.length} 栋楼（A01–E02），外人看不出你住哪一栋</dd>
               </div>
             )}
           </dl>
@@ -500,10 +489,9 @@ export function ReviewsPage() {
           {view === "confirm" && (
             <>
               <div className={styles.bannerWaiting} role="status">
-                <strong>Step 1 · Confirm Draft</strong>
+                <strong>第 1 步 · 确认草稿</strong>
                 <span>
-                  Confirm publishing this saved draft anonymously and open your Concordium wallet to prove
-                  community residency.
+                  确认匿名发布这版草稿，然后打开 Concordium 钱包证明你是本社区住户。
                 </span>
               </div>
               <div className={styles.actions}>
@@ -513,7 +501,7 @@ export function ReviewsPage() {
                   onClick={handleConfirmAndPublish}
                   disabled={busy !== null || isDirty}
                 >
-                  {busy === "confirm" ? "Confirming…" : "确认草稿并打开钱包"}
+                  {busy === "confirm" ? "正在确认…" : "确认草稿并打开钱包"}
                 </button>
               </div>
             </>
@@ -522,16 +510,16 @@ export function ReviewsPage() {
           {view === "waiting" && (
             <>
               <div className={styles.bannerWaiting} role="status">
-                <strong>Step 2 · Present 18-Building Residence Proof</strong>
+                <strong>第 2 步 · 在钱包里出示住户证明</strong>
                 <span>
-                  Approve the ZK residency proof in Concordium Browser Wallet.
+                  请在 Concordium 浏览器钱包里同意出示证明。
                   {proof && <> 本次请求有效至 <Deadline iso={proof.expiresAt} /></>}
                 </span>
                 {request.proofStatus === "user_cancelled" && (
-                  <span>You cancelled the wallet prompt. Click below to retry.</span>
+                  <span>你关闭了钱包窗口。本次请求仍有效，点下方按钮重试即可。</span>
                 )}
                 {request.proofStatus === "service_error" && (
-                  <span>Verifier temporarily unavailable. Your challenge is preserved — retry below.</span>
+                  <span>验证服务暂时不可用，本次请求仍有效，请点下方按钮重试。</span>
                 )}
                 {walletNotice && <span>{walletNotice}</span>}
               </div>
@@ -542,13 +530,13 @@ export function ReviewsPage() {
                   onClick={() => openWallet(request.requestId)}
                   disabled={busy !== null || isDirty}
                 >
-                  {busy === "wallet" ? "Waiting for Wallet…" : "Open Concordium Wallet"}
+                  {busy === "wallet" ? "等待钱包确认…" : "打开 Concordium 钱包"}
                 </button>
               </div>
 
               {import.meta.env.DEV && new URLSearchParams(location.search).get("dev") === "1" && (
                 <details className={styles.details}>
-                  <summary>Dev Simulation Controls</summary>
+                  <summary>开发模拟（仅开发环境）</summary>
                   <div className={styles.devButtons}>
                     <button
                       type="button"
@@ -573,15 +561,14 @@ export function ReviewsPage() {
           {view === "published" && (
             <>
               <div className={styles.bannerSuccess} role="status">
-                <strong>Review Published Anonymously</strong>
+                <strong>已匿名发布</strong>
                 <span>
-                  Your draft passed 18-building ZK residency verification and is now visible in the
-                  public community feed below with your identity hidden.
+                  住户身份验证通过，你的评价已出现在下方公开列表里，不会显示你的身份。
                 </span>
               </div>
               <div className={styles.actions}>
                 <button type="button" className={styles.secondary} onClick={handleStartAnotherReview}>
-                  Write Another Review
+                  再写一条评价
                 </button>
               </div>
             </>
@@ -589,8 +576,8 @@ export function ReviewsPage() {
 
           {view === "not_obtained" && (
             <div className={styles.bannerWarn} role="status">
-              <strong>Proof Not Obtained</strong>
-              <span>Your wallet did not return a qualifying Residence credential for ZRent Harbor.</span>
+              <strong>未能出示住户证明</strong>
+              <span>钱包里没有可用的本社区居住凭证。请先确认入住凭证已签发，再回来发布。</span>
             </div>
           )}
 
@@ -598,49 +585,70 @@ export function ReviewsPage() {
             <div className={styles.bannerError} role="status">
               <strong>
                 {view === "stale"
-                  ? "This draft version was superseded. Save an updated draft above to continue."
+                  ? "这版草稿已被更新的版本取代。请在上方保存最新草稿后继续。"
                   : view === "expired"
-                    ? "Verification challenge expired. Save a new draft above to retry."
-                    : "Verification failed. Save a new draft above to retry."}
+                    ? "验证请求已过期。请在上方重新保存草稿后再试。"
+                    : "住户身份验证未通过。请在上方重新保存草稿后再试。"}
               </strong>
             </div>
           )}
 
-          <p className={styles.meta}>Request {request.requestId}</p>
+          <details className={styles.details}>
+            <summary>技术详情</summary>
+            <dl className={styles.rows}>
+              <div>
+                <dt>申请编号</dt>
+                <dd className={styles.mono}>{request.requestId}</dd>
+              </div>
+              <div>
+                <dt>草稿</dt>
+                <dd className={styles.mono}>{draft.draftId} · v{draft.draftVersion}</dd>
+              </div>
+              <div>
+                <dt>状态码</dt>
+                <dd className={styles.mono}>{request.businessStatus} · {request.proofStatus}</dd>
+              </div>
+              {proof && proof.statement.type === "AttributeInSet" && (
+                <div>
+                  <dt>证明语句</dt>
+                  <dd className={styles.mono}>AttributeInSet(buildingId ∈ {proof.statement.set.join(", ")})</dd>
+                </div>
+              )}
+            </dl>
+          </details>
         </section>
       )}
 
-      <section className={styles.card} aria-label="Public Community Reviews">
+      <section className={styles.card} aria-label="社区公开评价">
         <header className={styles.header}>
-          <span className={styles.tagGreen}>Public Community Feed · ZRent Harbor</span>
+          <span className={styles.tagGreen}>社区公开评价</span>
           <button
             type="button"
             className={styles.secondary}
             onClick={() => refreshPublicReviews()}
             disabled={loadingPublic}
           >
-            {loadingPublic ? "Refreshing…" : "Refresh Feed"}
+            {loadingPublic ? "正在刷新…" : "刷新"}
           </button>
         </header>
 
-        <h2 className={styles.title}>Verified Resident Reviews</h2>
+        <h2 className={styles.title}>住户评价</h2>
         <p className={styles.subtitle}>
-          Every review below is cryptographically backed by an active Concordium Residence proof. Reviewer building,
-          unit, and wallet identity are never disclosed.
+          下面每条评价的作者都已用居住凭证证明自己是本社区住户；作者的楼栋、房号和钱包身份都不会公开。
         </p>
 
         {publicReviews.length === 0 ? (
-          <p className={styles.subtitle}>No public reviews published yet. Be the first verified resident to share!</p>
+          <p className={styles.subtitle}>还没有公开评价。来做第一个分享真实体验的住户吧。</p>
         ) : (
           <div className={styles.reviewList}>
             {publicReviews.map((item, idx) => (
               <article key={`${item.verifiedAt}-${idx}`} className={styles.reviewItem}>
                 <div className={styles.header}>
                   <span className={item.historical ? styles.tagAmber : styles.tagGreen}>
-                    {item.historical ? "Verified Resident (Historical)" : "Verified Resident"}
+                    {item.historical ? "已验证住户（历史记录）" : "已验证住户"}
                   </span>
                   <span className={styles.meta} style={{ marginTop: 0 }}>
-                    Verified {formatDateTime(item.verifiedAt)}
+                    验证于 {formatDateTime(item.verifiedAt)}
                   </span>
                 </div>
                 <p className={styles.reviewBody}>{item.body}</p>
@@ -652,7 +660,7 @@ export function ReviewsPage() {
                   ))}
                 </div>
                 <div className={styles.meta} style={{ marginTop: 0 }}>
-                  Residency valid through {formatDateTime(item.validUntil)} · Reviewer identity hidden
+                  居住资格有效至 {formatDateTime(item.validUntil)} · 作者身份已隐藏
                 </div>
               </article>
             ))}
@@ -667,7 +675,7 @@ export function ReviewsPage() {
               onClick={() => refreshPublicReviews(nextCursor)}
               disabled={loadingPublic}
             >
-              {loadingPublic ? "Loading…" : "Load Older Reviews"}
+              {loadingPublic ? "正在加载…" : "查看更早的评价"}
             </button>
           </div>
         )}
