@@ -40,7 +40,7 @@ describe("Concordium S2 wallet adapter", () => {
     assert.deepEqual(serialized, {
       amount: "6900000",
       toAddress: recipient,
-      memo: "7846" + Buffer.from(memo, "ascii").toString("hex"),
+      memo: "0048" + "7846" + Buffer.from(memo, "ascii").toString("hex"),
     });
   });
 

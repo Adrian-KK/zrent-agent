@@ -1,6 +1,12 @@
 // Concordium browser wallet adapter:
 // - Web3 ID verifiable presentations (AttributeInRange & AttributeInSet)
 // - Native Testnet CCD TransferWithMemo with RFC 8949 CBOR text-string memo
+import {
+  AccountAddress,
+  CcdAmount,
+  DataBlob,
+  type SimpleTransferWithMemoPayload,
+} from "@concordium/web-sdk/types";
 import type { ProofRequest } from "../api/requests";
 
 export const ACCOUNT_TRANSACTION_TYPE_TRANSFER_WITH_MEMO = 22;
@@ -133,26 +139,15 @@ export function encodeCborTextMemoHex(text: string): string {
   return bytesToHex(encodeCborTextMemo(text));
 }
 
-export function buildTransferWithMemoPayload(params: PaymentTransferParams): {
-  amount: { microCcdAmount: bigint; toJSON: () => string };
-  toAddress: { address: string; toJSON: () => string };
-  memo: { data: Uint8Array; toJSON: () => string };
-} {
-  const memoBytes = encodeCborTextMemo(params.memo);
-  const memoHex = bytesToHex(memoBytes);
+// Concordium Wallet for Web rebuilds a type-22 payload from amount.microCcdAmount,
+// toAddress.decodedAddress and memo.data, so pass @concordium/web-sdk value objects.
+export function buildTransferWithMemoPayload(params: PaymentTransferParams): SimpleTransferWithMemoPayload {
+  // Uint8Array.from copies into a fresh, exactly sized ArrayBuffer: .buffer holds only the CBOR bytes.
+  const memoBytes = Uint8Array.from(encodeCborTextMemo(params.memo));
   return {
-    amount: {
-      microCcdAmount: BigInt(params.amountMicroCcd),
-      toJSON: () => String(params.amountMicroCcd),
-    },
-    toAddress: {
-      address: params.recipient,
-      toJSON: () => params.recipient,
-    },
-    memo: {
-      data: memoBytes,
-      toJSON: () => memoHex,
-    },
+    amount: CcdAmount.fromMicroCcd(BigInt(params.amountMicroCcd)),
+    toAddress: AccountAddress.fromBase58(params.recipient),
+    memo: new DataBlob(memoBytes.buffer),
   };
 }
 
