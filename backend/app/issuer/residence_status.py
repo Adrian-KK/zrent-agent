@@ -16,6 +16,7 @@ from app.issuer.residence_registration import TESTNET_SUBMISSION_STATUS, TRANSAC
 
 Status = Literal["active", "revoked", "expired", "unknown"]
 FRESH_SECONDS = 5
+LOOKUP_TIMEOUT_SECONDS = 15
 TESTNET_QUERIES = "https://grpc.testnet.concordium.com:20000/concordium.v2.Queries/"
 TESTNET_GENESIS = bytes.fromhex("4221332d34e1694168c2a0c0b3fd0f273809612cb13d000d5c2e00e85f50f796")
 MAX_FINALIZED_HEAD_AGE = timedelta(minutes=1)
@@ -52,6 +53,9 @@ class ResidenceStatus:
 
     def permits_use(self) -> bool:
         return self.status == "active" and self.is_current()
+
+    def unavailable(self) -> bool:
+        return self.status == "unknown" or (self.source == "chain" and not self.is_current())
 
 
 def _varint(value: int) -> bytes:
@@ -151,9 +155,10 @@ class ResidenceStatusReader:
 
     def read(self, issue: ResidenceIssue, *, now: datetime) -> ResidenceStatus:
         started = monotonic()
+        deadline = started + LOOKUP_TIMEOUT_SECONDS
 
         def remaining() -> float:
-            seconds = FRESH_SECONDS - (monotonic() - started)
+            seconds = deadline - monotonic()
             if seconds <= 0:
                 raise TimeoutError("Residence status query timed out")
             return seconds
@@ -185,6 +190,10 @@ class ResidenceStatusReader:
                 # Official gRPC v2 schema. Pin InvokeInstance to the exact hash just
                 # obtained from GetConsensusInfo, never the best (unfinalized) block.
                 consensus = _query(client, "GetConsensusInfo", b"", remaining())
+                # Historical registration and connection setup do not date the view.
+                # Once the finalized head is observed, its live result has only five seconds.
+                head_observed = monotonic()
+                deadline = min(deadline, head_observed + FRESH_SECONDS)
                 genesis = _get_field(_get_field(consensus, 2, bytes), 1, bytes)
                 block = _get_field(consensus, 6, bytes)
                 finalized_ms = _get_field(_get_field(consensus, 24, bytes), 1, int)
@@ -206,12 +215,14 @@ class ResidenceStatusReader:
                 result = _get_field(_get_field(response, 1, bytes), 1, bytes)
                 remaining()
                 queried_at = self.clock()
+                if queried_at - finalized > MAX_FINALIZED_HEAD_AGE:
+                    raise ValueError("Concordium finalized head became stale during the view")
                 if max(now, queried_at) >= issue.valid_until:
                     return ResidenceStatus("expired", queried_at, "local", started)
                 # SDK 12.1 CIS4.CredentialStatus: Active=0, Revoked=1, Expired=2,
                 # NotActivated=3. Only the exact one-byte Active result is eligible.
                 status: Status = {b"\x00": "active", b"\x01": "revoked", b"\x02": "expired"}.get(result, "unknown")
-                return ResidenceStatus(status, queried_at, "chain", started)
+                return ResidenceStatus(status, queried_at, "chain", head_observed)
         except (httpx.HTTPError, AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError, OSError):
             return ResidenceStatus("unknown", self.clock(), "chain", started)
         finally:

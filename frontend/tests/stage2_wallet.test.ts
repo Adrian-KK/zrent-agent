@@ -94,11 +94,13 @@ describe("Concordium S2 wallet adapter", () => {
     const payer = "3bVnEBZy27w7d35kVLVzSL7AumNAeyePjUdCfQrnoUTbunKEx5";
     const recipient = "3bybdfgUt9QXP35kotmTnhb7wzQA255SepqqzUm4qmCFo1iGpK";
     const fakeTx = "ef".repeat(32);
+    const testnetGenesis = "4221332d34e1694168c2a0c0b3fd0f273809612cb13d000d5c2e00e85f50f796";
     let capturedType: number | null = null;
 
     (globalThis as unknown as { window: Record<string, unknown> }).window = {
       concordium: {
         connect: async () => payer,
+        getSelectedChain: async () => testnetGenesis,
         requestVerifiablePresentation: async (_c: string, stmts: unknown[]) => ({
           verifiableCredential: stmts.length,
         }),
@@ -132,10 +134,20 @@ describe("Concordium S2 wallet adapter", () => {
     assert.equal(capturedType, ACCOUNT_TRANSACTION_TYPE_TRANSFER_WITH_MEMO);
     assert.deepEqual(payRes, { kind: "submitted", transactionHash: fakeTx, payerAddress: payer });
 
+    const connector = window.concordium!;
+    capturedType = null;
+    for (const genesis of [undefined, "00".repeat(32)]) {
+      connector.getSelectedChain = async () => genesis;
+      const blocked = await sendPaymentTransfer({ amountMicroCcd: 6_900_000, recipient, memo: "wrong-network" });
+      assert.equal(blocked.kind, "testnet_required");
+      assert.equal(capturedType, null);
+    }
+
     // Simulate user rejecting transfer in wallet
     (globalThis as unknown as { window: Record<string, unknown> }).window = {
       concordium: {
         connect: async () => payer,
+        getSelectedChain: async () => testnetGenesis,
         requestVerifiablePresentation: async () => ({}),
         sendTransaction: async () => {
           throw new Error("Transaction was rejected by user");

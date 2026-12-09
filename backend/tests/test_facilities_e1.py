@@ -568,6 +568,8 @@ def test_blackout_lift_updates_previously_blocked_capacity_slot(env, property_he
 
 
 def test_all_six_catalog_entries_and_unmapped_resources_fail_closed(env, property_headers):
+    # An operator may explicitly require external-calendar coverage for all courts.
+    env.svc.facility_queries.local_schedule = False
     response = env.client.get("/api/facilities", headers=RENTER)
     assert response.status_code == 200
     items = response.json()["items"]

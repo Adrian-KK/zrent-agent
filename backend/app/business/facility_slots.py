@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from threading import Lock
 
 from app.audit.logger import write_audit_event
-from app.business.facility_calendar import Availability, CalendarAvailability, CalendarBinding, calendar_mapping_or_empty
+from app.business.facility_calendar import Availability, CalendarAvailability, CalendarBinding, configured_calendars
 from app.business.facility_capacity import ensure_facility_slot
 from app.business.facility_contracts import (
     FacilityResourceStatus, FacilitySlotOffer, FacilitySlotQuery, FacilitySlotQueryResponse,
@@ -124,13 +124,24 @@ def read_query_plan(
 
 class FacilitySlotQueries:
     def __init__(
-        self, db: Database, calendar: CalendarAvailability, clock: Callable[[], datetime], calendar_map: str,
+        self, db: Database, calendar: CalendarAvailability, clock: Callable[[], datetime], calendar_map: str, local_schedule: bool = False,
     ) -> None:
         self.db = db
         self.calendar = calendar
         self.clock = clock
         self.limiter = SlotQueryLimiter()
-        self.calendar_map = calendar_mapping_or_empty(calendar_map)
+        self.local_schedule = local_schedule
+        try:
+            self.calendar_map = configured_calendars(calendar_map)
+        except ValueError:
+            self.local_schedule = False
+            self.calendar_map = {}
+
+    def is_site_resource(self, resource: str) -> bool:
+        return self.local_schedule and resource not in self.calendar_map and resource in {
+            "basketball-1-left", "basketball-1-right", "basketball-2-left", "basketball-2-right",
+            "pool-lane-access-1", "tennis-court-1", "tennis-court-2", "board-game-room-1",
+        }
 
     async def query(self, user_id: str, query: FacilitySlotQuery) -> FacilitySlotQueryResponse:
         now = self.clock()
@@ -142,9 +153,10 @@ class FacilitySlotQueries:
         try:
             async with asyncio.timeout(QUERY_TIMEOUT):
                 plan, bindings = await asyncio.to_thread(self._plan, query)
+                external = [b for b in bindings if not self.is_site_resource(b.resource_id)]
                 coverage = await self.calendar.lookup(
-                    query_id, bindings, query.timeMin, query.timeMax, query.durationMinutes,
-                )
+                    query_id, external, query.timeMin, query.timeMax, query.durationMinutes,
+                ) if external else {}
                 return await asyncio.to_thread(
                     self._persist, user_id, query_id, query, plan, bindings, coverage, deadline,
                 )
@@ -168,7 +180,7 @@ class FacilitySlotQueries:
                 raise SlotQueryError("availability_unknown")
             statuses = [
                 FacilityResourceStatus(resourceId=b.resource_id, status=(
-                    "ok" if coverage.get(b.resource_id) is not None else "unknown"
+                    "ok" if self.is_site_resource(b.resource_id) or coverage.get(b.resource_id) is not None else "unknown"
                 )) for b in bindings
             ]
             if statuses and all(item.status == "unknown" for item in statuses):
@@ -177,7 +189,7 @@ class FacilitySlotQueries:
             options = []
             for selection in plan:
                 if query.durationMinutes not in selection.durations or any(
-                    coverage.get(resource) is None for resource in selection.atomics
+                    not self.is_site_resource(resource) and coverage.get(resource) is None for resource in selection.atomics
                 ):
                     continue
                 blocked = self._blocked_intervals(conn, selection, query)

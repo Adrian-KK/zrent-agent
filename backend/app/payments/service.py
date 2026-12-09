@@ -13,6 +13,7 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from app.audit.logger import write_audit_event
+from app.explorer import testnet_transaction_url
 from app.business.contracts import BusinessStatus, ProofStatus, RequestAction
 from app.business.service import CallerContext, DomainError, ZRentService
 from app.issuer.track_residence import POLL_INTERVAL, TESTNET_SUBMISSION_STATUS
@@ -20,7 +21,6 @@ from app.payments.contracts import AccountAddress, CreatePaymentBody, Payment, P
 
 
 MICRO_CCD_PER_CCD = 1_000_000
-EXPLORER_TRANSACTION = "https://ccdexplorer.io/testnet/transaction/"
 DEMO_PAYMENT_LEASE_STATUS = "payment_demo"
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ def _payment(row: sqlite3.Row) -> Payment:
         memo=_memo(row["payment_id"]),
         status=row["status"],
         transactionHash=tx_hash,
-        explorerUrl=EXPLORER_TRANSACTION + tx_hash if tx_hash else None,
+        explorerUrl=testnet_transaction_url(tx_hash),
         failureCode=row["failure_code"],
         createdAt=row["created_at"],
         confirmedAt=row["confirmed_at"],

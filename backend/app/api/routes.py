@@ -53,7 +53,7 @@ from app.business.service import CallerContext, DomainError, PropertyCaller, ZRe
 from app.issuer.track_residence import ResidenceIssuanceTracker
 from app.payments.contracts import CreatePaymentBody, Payment, PaymentList, ReportTransactionBody, ResourceId
 from app.payments.service import PaymentService
-from app.runtime.conversation import ConversationRuntime
+from app.runtime.conversation import ConversationRuntime, reply_language
 from app.runtime.facility_tools import FacilityToolCall, FacilityToolName
 
 
@@ -99,6 +99,17 @@ def get_residency_status(
     svc: ZRentService = Depends(get_service),
 ) -> ResidencyStatus:
     return svc.get_residency_status(caller=caller)
+
+
+@router.get("/me/payment-progress")
+def get_payment_progress(
+    response: Response,
+    caller: CallerContext = Depends(resolve_caller),
+    svc: ZRentService = Depends(get_service),
+    payments: PaymentService = Depends(get_payment_service),
+) -> dict[str, bool]:
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"paymentsEnabled": payments.enabled, "paymentConfirmed": svc.current_rent_paid(caller)}
 
 
 @router.post("/me/residency/issue")
@@ -356,6 +367,13 @@ def list_conversations(
     return svc.list_conversations(caller=caller, before=before, limit=limit)
 
 
+@router.delete("/conversations")
+@router.delete("/conversations/{conversation_id}")
+def archive_chats(conversation_id: str | None = None, caller: CallerContext = Depends(resolve_caller),
+                  svc: ZRentService = Depends(get_service)) -> dict:
+    return svc.archive_chats(caller, conversation_id)
+
+
 @router.get("/conversations/{conversation_id}/runs")
 def list_conversation_runs(
     conversation_id: str,
@@ -421,6 +439,7 @@ async def create_run(
         conversation_id=conversation_id,
         client_message_id=body.clientMessageId,
         text=body.text,
+        reply_locale=reply_language(body.text, body.locale),
     )
     if runtime is None:
         return JSONResponse(payload, status_code=status_code)
@@ -628,6 +647,29 @@ def get_request_status(
     if envelope.action in FACILITY_ACTIONS:
         response.headers["Cache-Control"] = "no-store"
     return envelope.model_dump()
+
+
+@router.get("/bookings")
+def booking_schedule(response: Response, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
+                     caller: CallerContext = Depends(resolve_caller), svc: ZRentService = Depends(get_service)) -> dict:
+    if caller.actor_type != "renter":
+        raise DomainError(403, "permission_denied", "Renter access required.")
+    response.headers["Cache-Control"] = "no-store"
+    return svc.booking_schedule(caller, offset=offset, limit=limit)
+
+
+@router.delete("/booking-request-history")
+@router.delete("/booking-request-history/{request_id}")
+def hide_finished_facility_requests(request_id: str | None = None, caller: CallerContext = Depends(resolve_caller),
+                                    svc: ZRentService = Depends(get_service)) -> dict:
+    return svc.hide_finished_facility_requests(caller, request_id)
+
+
+@router.delete("/booking-history")
+@router.delete("/booking-history/{booking_id}")
+def hide_booking_history(booking_id: str | None = None, caller: CallerContext = Depends(resolve_caller),
+                         svc: ZRentService = Depends(get_service)) -> dict:
+    return svc.hide_booking_history(caller, booking_id)
 
 
 @router.get("/bookings/{booking_id}", response_model_exclude_none=True)

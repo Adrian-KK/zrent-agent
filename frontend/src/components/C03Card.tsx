@@ -1,3 +1,6 @@
+import { flowLabel, roomDisplayName } from "../flowLabels";
+import { CredentialClaimPanel } from "./CredentialClaimPanel";
+import { getLocale, useLocale } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
@@ -12,7 +15,7 @@ import {
   type ZRentRequest,
 } from "../api/requests";
 import { requestIncomeProof } from "../wallet/concordium";
-import { Deadline, NoticeDetail, toNotice, type Notice } from "./Feedback";
+import { Deadline, formatNotice, NoticeDetail, toNotice, type Notice } from "./Feedback";
 import styles from "./C03Card.module.css";
 
 // 状态文案先放在这里，后续接进聊天页面时再抽到 shared/。
@@ -27,7 +30,7 @@ const STATUS_LABEL: Record<string, string> = {
 const EXPIRED_TEXT = "本次证明请求已过期，请重新发起申请";
 
 function money(value: number, currency: string): string {
-  return `${new Intl.NumberFormat("en-US").format(value)} ${currency === "USD" ? "美元" : currency}`;
+  return new Intl.NumberFormat(getLocale(), { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
 }
 
 function newKey(): string {
@@ -73,6 +76,7 @@ function viewOf(r: ZRentRequest): View {
 }
 
 export function C03Card({ userId, showDevControls, embedded, request, onUpdate, onRestart }: Props) {
+  const { t } = useLocale();
   const { data } = request;
   const Heading = embedded ? "h3" : "h1";
   const [busy, setBusy] = useState<string | null>(null);
@@ -80,7 +84,11 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
   const [proof, setProof] = useState<ProofRequest | null>(null);
 
+  const onboarding = useRef<HTMLDetailsElement>(null);
+  const proofButton = useRef<HTMLButtonElement>(null);
   const view = viewOf(request);
+  const oldIssuer = typeof data.registryIndex === "number" && typeof data.claimRegistryIndex === "number"
+    && data.registryIndex !== data.claimRegistryIndex;
   const status = STATUS_LABEL[request.businessStatus] ?? request.businessStatus;
 
   // 始终拿到最新的 request / onUpdate，给定时器回调用。
@@ -167,7 +175,7 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
           return;
         case "error":
           // 通用报错只在本地提示，不上报，也绝不说成「收入不足」。
-          setWalletNotice(`钱包出了点问题：${result.message}。可以重试。`);
+          setWalletNotice("钱包未能生成证明，请检查钱包后重试。");
           return;
         case "cancelled":
           onUpdate(await postWalletOutcome(requestId, "user_cancelled", userId));
@@ -230,10 +238,14 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
     }
   }
 
-  async function restart() {
+  async function restart(requireCurrentIssuer = false) {
     setBusy("restart");
     setError(null);
     try {
+      if (requireCurrentIssuer && oldIssuer && !(await getRequest(request.requestId, userId)).data.canRestartWithClaimIssuer) {
+        setError({message: t("Finish saving the test income credential in this browser, then try again.", "请先在此浏览器完成测试收入凭证的领取和保存，再重试。")});
+        return;
+      }
       onRestart(await createDraft(data.roomId ?? "", userId));
     } catch (err) {
       show(err);
@@ -242,76 +254,102 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
     }
   }
 
-  return (
-    <section className={(embedded ? styles.embedded : styles.card) + " " + styles.confirmation} aria-label="收入预检卡">
+  function continueAfterClaim() {
+    if (oldIssuer || view === "expired" || view === "failed" || view === "not_obtained") {
+      void restart(true);
+      return;
+    }
+    if (onboarding.current) onboarding.current.open = false;
+    proofButton.current?.focus();
+  }
+
+  const needsProof = ["confirm", "waiting", "expired", "failed", "not_obtained"].includes(view);
+  return (<div className={embedded ? styles.inPanel : styles.incomePage}>
+    {needsProof && <aside className={styles.walletGuide} aria-label={t("Income credential setup", "收入凭证设置")}>
+      <p>{t("Use the Testnet wallet that holds your active ZRent income credential. First visit? Claim the sample credential before opening the proof request.", "请使用持有有效 ZRent 收入凭证的测试网钱包。首次使用时，先领取演示凭证，再打开出证请求。")}</p>
+      {oldIssuer && <p>{t(`This request uses registry ${data.registryIndex}. The demo issues from ${data.claimRegistryIndex}. After saving a new credential, start a new request for this room.`, `这张申请使用登记表 ${data.registryIndex}，当前演示凭证由 ${data.claimRegistryIndex} 签发。保存新凭证后，请为这套房源新建申请。`)}</p>}
+      <details ref={onboarding}>
+        <summary>{t("Get a test income credential", "领取测试收入凭证")}</summary>
+        <CredentialClaimPanel kind="income" userId={userId} incomeNext={{
+          label: oldIssuer || !["confirm", "waiting"].includes(view)
+            ? t("Start a new pre-check for this room", "为这套房源发起新预检")
+            : t("Continue this pre-check", "继续这张预检申请"),
+          onClick: continueAfterClaim, disabled: busy !== null,
+        }} />
+      </details>
+      {oldIssuer && data.canRestartWithClaimIssuer === true && (view === "waiting" || view === "confirm") && <button type="button" disabled={busy !== null}
+        onClick={() => void restart(true)}>{t("I saved the new credential · Start a new pre-check", "已保存新凭证，发起新预检")}</button>}
+    </aside>}
+    <section className={(embedded ? styles.embedded : styles.card) + " " + styles.confirmation} aria-label={flowLabel("收入预检卡")}>
       <header className={styles.header}>
-        <span className={styles.tag}>收入预检</span>
-        <span className={styles.status}>{status}</span>
+        <span className={styles.tag}>{flowLabel("收入预检")}</span>
+        <span className={styles.status}>{flowLabel(status)}</span>
       </header>
 
-      <Heading className={styles.room}>{data.roomName ?? data.roomId ?? "房源"}</Heading>
-      <p className={styles.roomId}>房源 {data.roomId ?? "-"}</p>
+      <Heading className={styles.room}>{data.roomName ? roomDisplayName(data.roomName) : data.roomId ?? flowLabel("房源")}</Heading>
+      <p className={styles.roomId}>{flowLabel("房源")} {data.roomId ?? "-"}</p>
 
       <dl className={styles.rows}>
         <div>
-          <dt>月租</dt>
+          <dt>{flowLabel("月租")}</dt>
           <dd>{money(data.monthlyRent ?? 0, data.currency ?? "USD")}</dd>
         </div>
         <div>
-          <dt>月收入门槛</dt>
+          <dt>{flowLabel("月收入门槛")}</dt>
           <dd className={styles.threshold}>
-            {money(data.minimumMonthlyIncome ?? 0, data.currency ?? "USD")} / 月
+            {money(data.minimumMonthlyIncome ?? 0, data.currency ?? "USD")} {flowLabel("/ 月")}
           </dd>
         </div>
       </dl>
 
-      <p className={styles.note}>只证明你的月收入达到门槛，不会交出收入金额或证件原件。</p>
+      <p className={styles.note}>{flowLabel("只证明你的月收入达到门槛，不会交出收入金额或证件原件。")}</p>
 
       {view === "confirm" && (
-        <button className={styles.confirm} type="button" onClick={confirm} disabled={busy !== null}>
-          {busy === "confirm" ? "正在确认…" : "确认并打开钱包"}
+        <button className={styles.confirm} type="button" ref={proofButton} onClick={confirm} disabled={busy !== null}>
+          {busy === "confirm" ? flowLabel("正在确认…") : flowLabel("确认并打开钱包")}
         </button>
       )}
 
       {view === "waiting" && (
         <>
           <div className={styles.waiting} role="status">
-            <strong>等待钱包</strong>
+            <strong>{flowLabel("等待钱包")}</strong>
             <span>
-              请在 Concordium 钱包中完成出证{proof ? "，本次请求有效至 " : "。"}
+              {flowLabel("请在 Concordium 钱包中完成出证")}{proof ? flowLabel("，本次请求有效至") + " " : t(".", "。")}
               {proof && <Deadline iso={proof.expiresAt} />}
             </span>
-            {request.proofStatus === "user_cancelled" && <span>你刚刚取消了钱包出证，可以重新打开钱包。</span>}
+            {request.proofStatus === "user_cancelled" && <span>{flowLabel("你刚刚取消了钱包出证，可以重新打开钱包。")}</span>}
             {request.proofStatus === "service_error" && (
-              <span>Concordium 验证服务暂不可用，原申请已保留，可以稍后重试。</span>
+              <span>{flowLabel("Concordium 验证服务暂不可用，原申请已保留，可以稍后重试。")}</span>
             )}
-            {walletNotice && <span>{walletNotice}</span>}
+            {walletNotice && <span>{flowLabel(walletNotice)}</span>}
           </div>
           <button
             className={styles.confirm}
             type="button"
+            ref={proofButton}
             onClick={() => openWallet(request.requestId)}
             disabled={busy !== null}
           >
-            {busy === "wallet" ? "请在钱包中确认…" : "打开钱包"}
+            {busy === "wallet" ? flowLabel("请在钱包中确认…") : flowLabel("打开钱包")}
           </button>
 
           {import.meta.env.DEV && showDevControls && (
             <details className={styles.dev}>
-              <summary>联调操作（仅开发环境）</summary>
+              <summary>{flowLabel("联调操作（仅开发环境）")}</summary>
               <div className={styles.devButtons}>
                 <button type="button" disabled={busy !== null} onClick={() => reportOutcome("proof_not_obtained")}>
-                  记录未取得合格证明
+                  {flowLabel("记录未取得合格证明")}
                 </button>
                 <button type="button" disabled={busy !== null} onClick={() => reportOutcome("user_cancelled")}>
-                  记录用户取消
+                  {flowLabel("记录用户取消")}
                 </button>
                 <button
                   type="button"
                   disabled={busy !== null}
                   onClick={() => setWalletNotice("钱包出了点问题，请稍后重试。")}
                 >
-                  模拟钱包报错
+                  {flowLabel("模拟钱包报错")}
                 </button>
               </div>
             </details>
@@ -322,11 +360,11 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
       {view === "not_obtained" && (
         <>
           <div className={styles.result} role="status">
-            <strong>未取得合格证明</strong>
-            <span>你的凭证没有满足这套房源的收入门槛，本次申请已结束。</span>
+            <strong>{flowLabel("未取得合格证明")}</strong>
+            <span>{t("No qualifying proof was received for this request. Check the wallet account and credential issuer before trying again.", "本次申请未收到合格证明。请核对钱包账号和凭证发行方后重试。")}</span>
           </div>
           {request.nextAction === "choose_another_room" && (
-            <a className={styles.link} href="/">返回对话查找其他房源</a>
+            <a className={styles.link} href="/">{flowLabel("返回对话查找其他房源")}</a>
           )}
         </>
       )}
@@ -334,15 +372,15 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
       {view === "verified" && (
         <>
           <div className={styles.success} role="status">
-            <strong>已通过验证</strong>
-            <span>你的月收入达到了这套房源的门槛。下一步可完成首月测试租金付款，再由物业确认入住。</span>
+            <strong>{flowLabel("已通过验证")}</strong>
+            <span>{flowLabel("你的月收入达到了这套房源的门槛。下一步可完成首月测试租金付款，再由物业确认入住。")}</span>
           </div>
           {data.roomId && (
             <a
               className={styles.confirm}
               href={`/status?view=payment&requestId=${encodeURIComponent(request.requestId)}&roomId=${encodeURIComponent(data.roomId)}`}
             >
-              继续测试网付款
+              {flowLabel("继续测试网付款")}
             </a>
           )}
         </>
@@ -351,35 +389,35 @@ export function C03Card({ userId, showDevControls, embedded, request, onUpdate, 
       {(view === "expired" || view === "failed") && (
         <>
           <div className={styles.expired} role="status">
-            <strong>{view === "expired" ? EXPIRED_TEXT : "证明未通过验证，请重新发起申请"}</strong>
+            <strong>{view === "expired" ? flowLabel(EXPIRED_TEXT) : flowLabel("证明未通过验证，请重新发起申请")}</strong>
           </div>
           {/* 钱包弹窗挂起时 busy 仍是 wallet，不能因此锁住重新发起。 */}
-          <button className={styles.confirm} type="button" onClick={restart} disabled={busy === "restart"}>
-            {busy === "restart" ? "正在创建…" : "重新发起申请"}
+          <button className={styles.confirm} type="button" onClick={() => void restart()} disabled={busy === "restart"}>
+            {busy === "restart" ? flowLabel("正在创建…") : flowLabel("重新发起申请")}
           </button>
         </>
       )}
 
       {view === "other" && (
         <button className={styles.confirm} type="button" disabled>
-          暂不可操作
+          {flowLabel("暂不可操作")}
         </button>
       )}
 
       {error && (
         <div className={styles.error} role="alert">
-          {error.message}
+          {formatNotice(error)}
           <NoticeDetail code={error.code} />
         </div>
       )}
 
       <footer className={styles.meta}>
-        申请编号 {request.requestId}
+        {flowLabel("申请编号")} {request.requestId}
         <details className={styles.dev}>
-          <summary>详情</summary>
-          版本 {request.version}
+          <summary>{flowLabel("详情")}</summary>
+          {flowLabel("版本")} {request.version}
         </details>
       </footer>
     </section>
-  );
+  </div>);
 }

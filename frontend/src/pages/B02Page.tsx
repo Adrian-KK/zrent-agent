@@ -1,3 +1,5 @@
+import { flowLabel } from "../flowLabels";
+import { useLocale } from "../i18n";
 import { useState } from "react";
 import { MOCK_RESIDENCY } from "../api/residency";
 import { B02Card } from "../components/B02Card";
@@ -13,6 +15,7 @@ function mockFromUrl(): MockKey | null {
 }
 
 export function B02Page() {
+  useLocale();
   const [mock, setMock] = useState<MockKey | null>(mockFromUrl);
 
   if (!mock) return <B02Card />;
@@ -20,7 +23,7 @@ export function B02Page() {
   return (
     <B02Card fixed={MOCK_RESIDENCY[mock]}>
       <details className={styles.dev} open>
-        <summary>样例状态（仅开发环境）</summary>
+        <summary>{flowLabel("样例状态（仅开发环境）")}</summary>
         <div className={styles.devButtons}>
           {(["before", "pending", "issued"] as const).map((k) => (
             <button
@@ -31,7 +34,7 @@ export function B02Page() {
                 setMock(k);
               }}
             >
-              {k === "before" ? "等待物业确认入住" : k === "pending" ? "入住已确认，待签发" : "居住凭证已签发"}
+              {k === "before" ? flowLabel("等待物业确认入住") : k === "pending" ? flowLabel("入住已确认，待签发") : flowLabel("居住凭证已签发")}
             </button>
           ))}
         </div>

@@ -10,6 +10,7 @@ from app.db.facilities import (
     seed_remaining_facilities, seed_soccer, utc_timestamp_check,
 )
 from app.payments.store import PAYMENT_SCHEMA_SQL
+from app.issuer.claim_store import CLAIM_SCHEMA_SQL
 
 
 SCHEMA_SQL = """
@@ -20,6 +21,10 @@ CREATE TABLE IF NOT EXISTS conversations (
     agent_profile_id TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active',
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hidden_booking_history (
+    request_id TEXT PRIMARY KEY REFERENCES requests(request_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS conversation_runs (
@@ -229,6 +234,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
 """
 
 ADDED_COLUMNS = {
+    "conversation_runs": {"reply_locale": "TEXT"},
     # Set just before an external mutation. A lease expiry with this marker permits only reconciliation.
     "facility_calendar_sync_jobs": {"write_fingerprint": "TEXT"},
     "consents": {"target_digest": "TEXT"},
@@ -251,6 +257,11 @@ ADDED_COLUMNS = {
     "credential_issuance_submissions": {
         "registration_verified_at": "TEXT",
     },
+    "credential_issuance_dispatches": {
+        "signed_holder_key_hash": "TEXT",
+        "signed_commitment_digest": "TEXT",
+    },
+    "wallet_credential_claims": {"bridge_operation_id": "TEXT"},
 }
 
 
@@ -284,7 +295,7 @@ class Database:
             if rebuild_resources:
                 conn.execute("PRAGMA foreign_keys = OFF")
             conn.executescript(
-                "BEGIN IMMEDIATE;\n" + SCHEMA_SQL + PAYMENT_SCHEMA_SQL + FACILITY_SCHEMA_SQL + ACCESS_SCHEMA_SQL
+                "BEGIN IMMEDIATE;\n" + SCHEMA_SQL + PAYMENT_SCHEMA_SQL + FACILITY_SCHEMA_SQL + ACCESS_SCHEMA_SQL + CLAIM_SCHEMA_SQL
             )
             if rebuild_resources:
                 migrate_facility_resources(conn)

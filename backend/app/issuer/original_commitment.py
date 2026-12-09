@@ -1,6 +1,7 @@
 """Sign wallet commitments for a claimed original Residence issuance."""
 
 from datetime import datetime, timezone
+from hashlib import sha256
 import sqlite3
 
 from app.audit.logger import write_audit_event
@@ -10,7 +11,7 @@ from app.config import Settings
 from app.db.database import Database
 from app.issuer.replace_residence import HOLDER_DID_PREFIX, _hex_bytes, _validate_operation, signer_unavailable
 from app.issuer.sign_commitments import (
-    CommitmentSigner, CredentialProof, create_credential_proof, verify_credential_proof,
+    CommitmentSigner, CredentialProof, build_signed_message, create_credential_proof, verify_credential_proof,
 )
 
 
@@ -59,15 +60,19 @@ class OriginalCommitmentService:
         if commitment[0] & 0xC0 != 0x80:
             raise DomainError(422, "invalid_input", "Expected a compressed, finite commitment point.")
         commitments = {"buildingId": commitment}
+        digest = sha256(build_signed_message(holder_key, registry_index, registry_subindex, commitments)).hexdigest()
 
         with self.db.write_transaction() as conn:
             now = datetime.now(timezone.utc)
             self._require_pending_issue(conn, issue_id, now)
-            if conn.execute(
-                "SELECT 1 FROM credential_issuance_dispatches WHERE issue_id = ? AND operation_id = ?",
+            dispatch = conn.execute(
+                "SELECT signed_commitment_digest FROM credential_issuance_dispatches WHERE issue_id = ? AND operation_id = ?",
                 (issue_id, operation_id),
-            ).fetchone() is None:
+            ).fetchone()
+            if dispatch is None:
                 raise DomainError(409, "issuance_conflict", "The operation does not match a claimed issuance.")
+            if dispatch["signed_commitment_digest"] not in (None, digest):
+                raise DomainError(409, "issuance_conflict", "This issuance operation is already bound to a wallet commitment.")
             if conn.execute(
                 "SELECT 1 FROM credential_issuance_submissions WHERE issue_id = ? AND status = 'pending'",
                 (issue_id,),
@@ -84,6 +89,12 @@ class OriginalCommitmentService:
             if not verified:
                 raise signer_unavailable()
 
+            if dispatch["signed_commitment_digest"] is None:
+                conn.execute(
+                    """UPDATE credential_issuance_dispatches SET signed_holder_key_hash = ?, signed_commitment_digest = ?
+                       WHERE issue_id = ? AND operation_id = ?""",
+                    (sha256(holder_key).hexdigest(), digest, issue_id, operation_id),
+                )
             if conn.execute(
                 "SELECT 1 FROM audit_events WHERE event_type = ? AND operation_id = ?",
                 (SIGNED_EVENT, operation_id),

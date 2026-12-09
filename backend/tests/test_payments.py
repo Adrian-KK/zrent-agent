@@ -383,6 +383,7 @@ def test_final_confirmation_releases_move_in_gate_and_audits_once(payments):
 def test_new_room_payment_to_pending_residence_issuance(payments):
     client, chain, _ = payments
     room_id = "A01-3B"
+    progress_path = "/api/me/payment-progress"
     with client.app.state.zrent_service.db.read() as conn:
         assert conn.execute("SELECT 1 FROM leases WHERE room_id = ?", (room_id,)).fetchone() is None
 
@@ -394,6 +395,7 @@ def test_new_room_payment_to_pending_residence_issuance(payments):
     assert intent.status_code == 201
     payment = intent.json()
     assert payment["status"] == "pending"
+    assert client.get(progress_path, headers=RENTER).json() == {"paymentsEnabled": True, "paymentConfirmed": False}
     lease_id = payment["leaseId"]
     occupancy_id = "occ-" + lease_id.removeprefix("lease-")
     lookup_path = "/api/property/occupancies"
@@ -410,6 +412,12 @@ def test_new_room_payment_to_pending_residence_issuance(payments):
     assert report(client, payment_path).status_code == 202
     assert wait_until(client, payment_path, "confirmed")["confirmedAt"]
 
+    # The journey must show the verified payment even before the tenant confirms move-in.
+    progress = client.get(progress_path, headers=RENTER)
+    assert progress.json() == {"paymentsEnabled": True, "paymentConfirmed": True}
+    assert "no-store" in progress.headers["Cache-Control"]
+    assert client.get(progress_path, headers=OTHER).json()["paymentConfirmed"] is False
+    assert client.get(progress_path, headers=bound_agent(client)).status_code == 403
     lookup = client.get(lookup_path, params=lookup_params, headers=PROPERTY)
     assert lookup.status_code == 200 and lookup.json() == initial.json()
     confirm = client.post(confirm_path, headers=PROPERTY, json=confirm_body)
@@ -425,6 +433,7 @@ def test_new_room_payment_to_pending_residence_issuance(payments):
     assert residency.status_code == 200
     assert residency.json() == {
         "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "pending_issuance",
+        "issuanceStage": "awaiting_issuer", "issuerTrackingEnabled": False, "registrationExplorerUrl": None,
         "roomId": room_id, "roomName": "林荫公寓 · 一居室", "buildingId": "A01", "zoneId": "A",
     }
 

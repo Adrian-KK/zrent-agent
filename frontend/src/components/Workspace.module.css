@@ -27,69 +27,59 @@
 
 .layout {
   display: grid;
-  grid-template-columns: 72px minmax(0, 224px) minmax(0, 1fr);
+  grid-template-columns: 114px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: 100%;
   max-width: 1720px;
   min-height: 0;
   margin-inline: auto;
 }
-.layout[data-history-open="false"] { grid-template-columns: 72px minmax(0, 1fr); }
 .sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px 6px;
-  border-inline-end: 1px solid var(--line);
+  padding: 18px 9px;
+  background: var(--paper);
 }
-.sidebarNav { position: relative; display: grid; gap: 6px; }
+.sidebarNav { display: grid; gap: 10px; }
 .sidebarNav a, .historyToggle {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 4px;
-  min-height: 48px;
-  padding: 4px 2px;
   box-sizing: border-box;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
   text-decoration: none;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
+  transition: background-color var(--duration), border-color var(--duration), color var(--duration);
 }
-.sidebar svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
-.sidebarNav a:hover, .historyToggle:hover { background: var(--soft); color: var(--ink); }
-.sidebarNav a[aria-current="page"] { border-color: var(--line-strong); background: var(--soft); color: var(--accent); }
-.sidebarHint {
-  position: absolute;
-  z-index: 2;
-  inset: 8px auto auto calc(100% + 8px);
-  width: 8em;
-  height: 32px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--action);
-  color: var(--surface);
-  font-size: var(--fs-sm);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-4px);
-  transition: opacity var(--duration) var(--ease-out), width var(--duration) var(--ease-out), transform var(--duration) var(--ease-out);
+.sidebarNav a { flex-direction: column; min-height: 78px; padding: 10px 4px; }
+.sidebarNav svg, .historyToggle svg {
+  flex: none; width: 24px; height: 24px;
+  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
 }
-.sidebarHint span { display: grid; height: 32px; place-items: center; transition: transform var(--duration) var(--ease-out); }
-@media (min-width: 761px) and (hover: hover) {
-  .sidebarNav:has(a:hover) .sidebarHint { opacity: 1; transform: none; }
-  .sidebarNav:has(a:nth-child(2):hover) .sidebarHint { width: 12em; transform: translateY(54px); }
-  .sidebarNav:has(a:nth-child(2):hover) .sidebarHint span { transform: translateY(-100%); }
+.sidebarNav a:hover, .historyToggle:hover { background: var(--soft); border-color: var(--accent); }
+.sidebarNav a[aria-current="page"] { background: var(--action); border-color: var(--action); color: var(--gold); }
+.historyToggle { min-height: 46px; padding: 9px 16px; align-self: center; }
+.historyToggle svg { width: 20px; height: 20px; }
+.historyToggle[aria-expanded="true"] { border-color: var(--accent); background: var(--soft); color: var(--accent); }
+.columns[data-history-open="true"] {
+  grid-template-columns: clamp(190px, 21%, 250px) minmax(0, 1fr);
+  column-gap: clamp(16px, 2vw, 28px);
 }
 .historyPanel {
+  box-sizing: border-box;
   min-width: 0;
+  max-height: calc(100dvh - 200px);
   overflow: auto;
-  padding: 22px 16px;
+  margin-top: 14px;
+  padding: 16px;
   background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 .historyPanel[hidden] { display: none; }
 .newConversation {
@@ -140,6 +130,7 @@
 .workspace[data-detail="true"] .columns { grid-template-columns: minmax(0, 1fr) minmax(260px, 34%); }
 .chat {
   min-width: 0;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   height: calc(100dvh - 190px);
@@ -227,7 +218,8 @@
   border-radius: var(--radius);
   background: var(--soft);
 }
-.agentMessage { max-width: 68ch; min-width: 0; }
+.agentMessage { min-width: 0; }
+.agentMessage > :not(.roomCards) { max-width: 72ch; }
 .agentMessage p { margin: 4px 0 10px; }
 .markdown { font-size: var(--fs-md); line-height: 1.65; overflow-wrap: anywhere; }
 .markdown ul, .markdown ol { margin: 4px 0 10px; padding-left: 1.3em; }
@@ -576,17 +568,15 @@
 .agentWaiting { width: fit-content; padding: 5px 11px 5px 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); }
 .workingDots { border: 0; }
 @media (max-width: 760px) {
-  .layout, .layout[data-history-open="false"] {
+  .layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
-  .layout[data-history-open="true"] { grid-template-rows: auto auto minmax(0, 1fr); }
-  .sidebar { flex-direction: row; align-items: center; gap: 8px; padding: 4px 10px; border: 0; border-bottom: 1px solid var(--line); }
-  .sidebarNav { display: flex; }
-  .sidebarNav a, .historyToggle { display: flex; align-items: center; min-height: 42px; padding-inline: 8px; }
-  .historyToggle { margin-inline-start: auto; }
-  .sidebarHint { display: none; }
-  .historyPanel { max-height: min(36dvh, 250px); padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .sidebar { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  .sidebarNav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sidebarNav a { flex-direction: row; min-height: 48px; padding: 8px; }
+  .columns[data-history-open="true"] { grid-template-columns: minmax(0, 1fr); }
+  .historyPanel { max-height: min(36dvh, 250px); padding: 12px; margin-bottom: 6px; }
   .historyPanel .newConversation { margin-bottom: 10px; }
   .main { border-inline-start: 0; }
   .composerShortcut { display: none; }
@@ -716,7 +706,62 @@
 }
 
 /* Home onboarding: intro, three starter steps, quick entries. */
-.welcomeIntro { margin: 0 0 16px; color: var(--muted); line-height: 1.65; }
+.log:has(> .welcomeHome:only-child) { display: flex; flex-direction: column; }
+.welcomeHome {
+  display: grid;
+  grid-template-columns: minmax(0, 1.68fr) minmax(0, 1fr);
+  grid-template-areas: "title art" "intro art" "steps art" "actions art";
+  gap: 14px clamp(26px, 4vw, 68px);
+  align-items: start;
+  margin-block: auto;
+  padding-block: clamp(16px, 4vh, 44px);
+}
+.welcomeHome h2 {
+  grid-area: title;
+  margin: 0;
+  font-size: clamp(1.5rem, 2.6vw, 2.5rem);
+  line-height: 1.24;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.welcomeHome h2 span { font-family: "Instrument Serif", Georgia, serif; font-weight: 500; }
+.welcomeIntro { grid-area: intro; margin: 0; max-width: 44em; color: var(--muted); line-height: 1.75; }
+.welcomeArt {
+  grid-area: art;
+  align-self: center;
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: min(100%, 310px);
+  aspect-ratio: 1;
+  border-radius: 48% 48% 12% 12%;
+  background: radial-gradient(ellipse at 50% 68%, #e9e8d7 0%, #f6f3e8 56%, var(--surface) 74%);
+}
+.welcomeArt img { display: block; width: 86%; height: 86%; object-fit: contain; mix-blend-mode: multiply; }
+.welcomeSteps { grid-area: steps; }
+.welcomeActions { grid-area: actions; }
+.welcomeHome .startSteps { margin: 0; }
+.welcomeHome .prompts { gap: 8px; }
+.welcomeHome .prompts button {
+  min-height: 42px;
+  padding-inline: 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.welcomeHome .prompts button:hover:not(:disabled) { border-color: var(--accent); background: var(--soft); text-decoration: none; }
+.welcomeHome .promptsTitle { margin-bottom: 9px; }
+@container (max-width: 740px) {
+  .welcomeHome {
+    grid-template-columns: minmax(0, 1fr) minmax(62px, 18%);
+    grid-template-areas: "title art" "intro intro" "steps steps" "actions actions";
+    align-items: center;
+    gap: 12px 16px;
+    padding-block: 8px;
+  }
+  .welcomeArt { width: min(100%, 88px); }
+  .welcomeHome .startStepsToggle { margin-bottom: 0; }
+}
 .startSteps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; padding: 0; list-style: none; }
 .startSteps li { display: flex; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
 .startSteps b { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--action); color: var(--gold); font-size: var(--fs-sm); }
@@ -728,11 +773,11 @@
 .charCount[data-over="true"] { color: var(--danger); font-weight: 600; }
 
 /* Room cards under Agent replies. */
-.roomCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
-.roomCard { display: grid; gap: 4px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.roomCards { max-width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 225px), 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.roomCard { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .roomCardTitle { font-weight: 650; }
 .roomCardMeta { color: var(--muted); font-size: var(--fs-base); }
-.roomCard .secondary { justify-self: start; margin-top: 6px; }
+.roomCard .secondary { align-self: start; margin-top: auto; }
 
 /* Confirmation card header: history entry + close (hides card only). */
 .detailActions { display: inline-flex; align-items: flex-start; gap: 8px; }
@@ -751,10 +796,10 @@
 .iconAction:hover { color: var(--ink); }
 .iconAction:hover .iconCircle { background: var(--soft); border-color: var(--line-strong); }
 
-/* Seven-step journey progress. */
+/* Rental journey progress. */
 .journey { margin: 16px 0 4px; }
 .journeySummary { margin: 0 0 8px; color: var(--muted); font-size: var(--fs-base); }
-.journey ol { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.journey ol { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .journeyStep {
   display: grid; gap: 2px; height: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line);
   border-radius: 8px; color: var(--ink); font-size: var(--fs-base); font-weight: 600; text-decoration: none;
@@ -779,7 +824,7 @@ a.journeyStep:hover { border-color: var(--accent); }
 
 @media (max-width: 860px) {
   .startSteps { grid-template-columns: minmax(0, 1fr); }
-  /* Narrow screens: keep the seven steps in one ordered row that scrolls sideways (current step is
+  /* Narrow screens: keep the steps in one ordered row that scrolls sideways (current step is
      scrolled into view by JourneyProgress) instead of wrapping into 2–3 rows. */
   .journey ol {
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(132px, 1fr);
@@ -789,7 +834,6 @@ a.journeyStep:hover { border-color: var(--accent); }
 }
 @media (max-width: 760px) {
   /* Touch targets at least 44x44 on phones. */
-  .sidebarNav a, .historyToggle { min-height: 44px; min-width: 44px; }
   .prompts button, .textAction { min-height: 44px; }
   /* Home welcome: fold the three steps into one tappable line. */
   .startStepsToggle {
@@ -845,6 +889,14 @@ a.journeyStep:hover { border-color: var(--accent); }
 
 /* Masthead "?" button and the ZRent intro dialog (native <dialog>: Esc, inert page, focus return). */
 .mastheadTools { display: inline-flex; align-items: center; gap: 14px; }
+.languageSwitch { display: inline-flex; border: 1px solid #827656; border-radius: 8px; padding: 2px; }
+.languageSwitch button { min-width: 36px; min-height: 34px; padding: 2px 7px; border: 0; border-radius: 5px; background: transparent; color: var(--gold); font: inherit; font-size: .86rem; cursor: pointer; }
+.languageSwitch button[aria-pressed="true"] { background: var(--gold); color: var(--shell); }
+.languageSwitch button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+@media (max-width: 500px) {
+  .mastheadTools { gap: 7px; }
+  .mastheadTools .network { display: none; }
+}
 .introButton {
   display: grid; place-items: center; width: 44px; height: 44px; margin-inline-end: -7px; padding: 0;
   border: 0; border-radius: 50%; background: none; color: var(--gold); cursor: pointer;
@@ -887,3 +939,52 @@ a.journeyStep:hover { border-color: var(--accent); }
   .intro[open] { animation: introIn var(--duration) var(--ease-out); }
 }
 @keyframes introIn { from { opacity: 0; transform: translateY(6px); } }
+
+.parkingLayout { grid-template-columns: minmax(0, 1fr); }
+.parkingForm { container: parking-form / inline-size; }
+.parkingPicker {
+  display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  align-items: start; gap: clamp(18px, 3cqw, 36px);
+}
+.parkingDistricts { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.parkingStep { color: var(--muted); font-size: var(--fs-xs); font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
+.parkingPicker h3 { margin: 0 0 8px; font-size: var(--fs-lg); line-height: 1.25; }
+.parkingPicker button[aria-pressed] {
+  display: grid; gap: 4px; align-content: center; min-width: 0;
+  padding: 13px 16px; border: 1px solid var(--line-strong); border-radius: 9px;
+  color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+}
+.parkingPicker button strong { font-size: var(--fs-base); font-weight: 650; line-height: 1.25; }
+.parkingPicker button small { font-size: var(--fs-sm); font-weight: 400; line-height: 1.35; }
+.parkingForm .parkingDistricts button[aria-pressed="true"] {
+  border-color: #3a6456; background: #e4ece5; box-shadow: inset 0 0 0 1px #3a6456; color: #16372c;
+}
+.parkingZonePanel { min-width: 0; padding: clamp(16px, 2.6cqw, 28px); border-radius: 14px; background: #203c33; color: #fffaf1; }
+.parkingZonePanel .parkingStep { display: block; margin-bottom: 8px; color: #d5e1d2; }
+.parkingZonePanel h3 { margin-bottom: 14px; }
+/* Both grids contribute their wrapped row heights, so switching districts leaves the panel and action in place. */
+.parkingZoneDeck { display: grid; }
+.parkingZoneChoices { grid-area: 1 / 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-content: start; }
+.parkingZoneChoices[aria-hidden="true"] { visibility: hidden; pointer-events: none; }
+.parkingForm .parkingZoneChoices button[aria-pressed] { border-color: #749286; background: transparent; color: #fffaf1; }
+.parkingForm .parkingZoneChoices button[aria-pressed="true"] { border-color: #d6e6d6; background: #e2ece1; color: #173d30; }
+.parkingCheck {
+  width: 100%; min-height: 44px; margin-top: 16px; padding: 9px 16px; border: 1px solid transparent;
+  border-radius: 9px; background: var(--gold); color: #272317; font: inherit; font-weight: 650; cursor: pointer;
+}
+.parkingPicker button:focus-visible { outline: 3px solid #a26e27; outline-offset: 2px; }
+.parkingZonePanel button:focus-visible { outline-color: #f6d58f; }
+.parkingPicker button:disabled { cursor: default; }
+@container parking-form (max-width: 42rem) {
+  .parkingPicker { grid-template-columns: minmax(0, 1fr); }
+  .parkingDistricts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .parkingDistricts > .parkingStep, .parkingDistricts > h3 { grid-column: 1 / -1; }
+  .parkingPicker button[aria-pressed] { padding: 10px; }
+}
+@container parking-form (max-width: 19rem) {
+  .parkingDistricts, .parkingZoneChoices { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .parkingZoneChoices[aria-hidden="false"] { animation: parkingDistrictIn 180ms ease-out; }
+}
+@keyframes parkingDistrictIn { from { opacity: .4; transform: translateY(3px); } }

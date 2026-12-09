@@ -24,6 +24,7 @@ async def _submit(client: httpx.AsyncClient, path: str, message_id: str, text: s
     "起 C02-6A 预检",
     "帮我发起收入预检：C02-6A",
     "Please start an income precheck for C02-6A",
+    "Start an income pre-check for C02-6A.",
     "给 c02-6a 发起收入预检吧",
 ])
 def test_b02_lookup_then_explicit_c02_draft(tmp_path: Path, instruction: str) -> None:
@@ -39,7 +40,7 @@ def test_b02_lookup_then_explicit_c02_draft(tmp_path: Path, instruction: str) ->
                 return httpx.Response(200, json={"data": {"id": remembered[-1]["id"]}})
             if request.url.path.endswith("/prompt"):
                 prompt = json.loads(request.content)
-                assert prompt["text"] == "查一下 B02"
+                assert prompt["text"] == "Reply in Simplified Chinese.\n\n查一下 B02"
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as tool:
                     response = await tool.get("/api/rooms/B02")
                     room = response.json()["room"]
@@ -71,6 +72,9 @@ def test_b02_lookup_then_explicit_c02_draft(tmp_path: Path, instruction: str) ->
             draft = await _submit(client, path, "turn2", instruction)
             assert draft.status_code == 201
             assert draft.json()["waitReason"] == "waiting_user"
+            english = instruction.startswith("Please") or instruction.startswith("Start")
+            assert draft.json()["replyLocale"] == ("en" if english else "zh")
+            assert ("Review room C02-6A" if english else "请在确认卡上核对房源 C02-6A") in draft.json()["result"]["text"]
             card, = draft.json()["result"]["cards"]
             assert card["roomId"] == "C02-6A"
             request = (await client.get(card["verificationUrl"].replace("/verify/", "/api/requests/"))).json()
@@ -283,3 +287,14 @@ def test_timed_out_run_releases_slot_and_does_not_resubmit_on_reload(tmp_path: P
             assert second.json()["runId"] != run["runId"]
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("message", "interface", "expected"), [
+    ("Start an income pre-check for C02-6A.", "zh", "en"),
+    ("帮我查一下 B02 的月租", "en", "zh"),
+    ("What is the monthly rent for 花园?", "zh", "en"),
+    ("C02-6A", "zh", "zh"), ("7220", "en", "en"),
+])
+def test_turn_language(message, interface, expected):
+    from app.runtime.conversation import reply_language
+    assert reply_language(message, interface) == expected

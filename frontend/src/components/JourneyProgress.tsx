@@ -1,9 +1,9 @@
-// Seven-step renter journey. Every lock/unlock is derived from backend-verified records and the
-// payments switch; nothing here hardcodes which step is reachable.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getPaymentsAvailability } from "../api/payments";
+// Reviews are voluntary and live under resident services, outside numbered progress.
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { getPaymentProgress } from "../api/payments";
 import { listRequests, S2_USER_ID, type RequestSummary } from "../api/requests";
 import { getResidency, type Residency } from "../api/residency";
+import { text as t } from "../i18n";
 import styles from "./Workspace.module.css";
 
 export type StepState = "done" | "current" | "locked" | "unknown";
@@ -17,7 +17,7 @@ interface Facts {
   requests: RequestSummary[] | null;
   residency: Residency | null;
   payments: "enabled" | "disabled" | "unknown";
-  // null = the payment list could not be read, so we do not know whether rent was paid.
+  // null while the current lease's verified payment status is unavailable.
   paymentConfirmed: boolean | null;
 }
 
@@ -29,10 +29,7 @@ function buildSteps(f: Facts): Step[] {
   const precheckDone = has("income_precheck", (item) => verified(item) && item.businessStatus === "completed");
   const occupancy = f.residency ? f.residency.occupancyStatus === "confirmed" : null;
   const credential = f.residency?.credentialStatus ?? null;
-  // Occupancy is only confirmed by the property after a verified payment, so it also proves step 2.
-  // Without a verified pre-check the backend cannot have accepted a payment, so that case is "not paid".
-  const paymentDone = occupancy === true || f.paymentConfirmed === true ? true
-    : precheckDone === false ? false : f.paymentConfirmed === null ? null : false;
+  const paymentDone = f.paymentConfirmed;
   const issued = credential === "issued";
 
   const state = (done: boolean | null, unlocked: boolean | null): StepState => {
@@ -43,44 +40,59 @@ function buildSteps(f: Facts): Step[] {
 
   const paymentUnlocked = f.payments === "unknown" ? null : f.payments === "enabled" && !!precheckDone;
   return [
-    { label: "收入预检", href: "/status?view=precheck", state: state(precheckDone, true), hint: "在对话里发起，钱包出证" },
+    { label: t("Income pre-check", "收入预检"), href: "/status?view=precheck", state: state(precheckDone, true), hint: t("Start in chat and prove eligibility in your wallet", "在对话里发起，钱包出证") },
     {
-      label: "首月付款", href: "/status?view=payment",
+      label: t("First rent payment", "首月付款"), href: "/status?view=payment",
       state: paymentDone ? "done" : precheckDone === null || paymentDone === null ? "unknown" : state(false, paymentUnlocked),
-      hint: f.payments === "disabled" ? "服务端暂未开放测试网付款" : paymentDone === null ? "付款状态未知" : precheckDone ? "测试网 CCD 付款" : "需先通过收入预检",
+      hint: f.payments === "disabled" ? t("Testnet payments are unavailable", "服务端暂未开放测试网付款") : paymentDone === null ? t("Payment status unknown", "付款状态未知") : precheckDone ? t("Pay in testnet CCD", "测试网 CCD 付款") : t("Complete the income pre-check first", "需先通过收入预检"),
     },
-    { label: "物业确认搬入", href: "/status?view=residency", state: state(occupancy, paymentDone), hint: paymentDone ? "等待物业确认" : paymentDone === null ? "付款状态未知" : "需先完成付款" },
-    { label: "居住凭证", href: "/status?view=residency", state: state(credential === null ? null : issued, occupancy), hint: occupancy ? "签发后可在钱包查看" : "需先确认搬入" },
-    { label: "居民停车", href: "/status?view=parking", state: state(has("parking_general", finished), credential === null ? null : issued), hint: issued ? "办理停车资格" : "需先取得居住凭证" },
-    { label: "匿名评价", href: "/status?view=reviews", state: state(has("resident_review", finished), credential === null ? null : issued), hint: issued ? "住户匿名发布" : "需先取得居住凭证" },
-    { label: "设施预订", href: "/", state: state(has("facility_booking", finished), credential === null ? null : issued), hint: issued ? "在对话里预订" : "需先取得居住凭证" },
+    { label: t("Confirm move-in", "确认搬入"), href: "/status?view=residency", state: state(occupancy, paymentDone), hint: paymentDone ? t("Confirm once you have moved in", "实际搬入后确认入住") : paymentDone === null ? t("Payment status unknown", "付款状态未知") : t("Complete payment first", "需先完成付款") },
+    { label: t("Residence credential", "居住凭证"), href: "/status?view=residency", state: credential === "revoked" ? "locked" : state(credential === null ? null : issued, occupancy), hint: credential === "revoked" ? t("Credential revoked. Contact the property team.", "凭证已撤销，请联系物业") : occupancy ? t("Track issuance", "查看签发进度") : t("Confirm move-in first", "需先确认搬入") },
+    { label: t("Resident parking", "居民停车"), href: "/status?view=parking", state: state(has("parking_general", finished), credential === null ? null : issued), hint: issued ? t("Check parking eligibility", "办理停车资格") : t("Residence credential required", "需先取得居住凭证") },
+    { label: t("Facility booking", "设施预订"), href: "/status?view=facilities", state: state(has("facility_booking", finished), credential === null ? null : issued), hint: issued ? t("Book in chat", "在对话里预订") : t("Residence credential required", "需先取得居住凭证") },
   ];
 }
 
-const stateLabel: Record<StepState, string> = { done: "已完成", current: "可办理", locked: "未解锁", unknown: "状态未知" };
+const stateLabels = (): Record<StepState, string> => ({ done: t("Complete", "已完成"), current: t("Available", "可办理"), locked: t("Locked", "未解锁"), unknown: t("Unknown", "状态未知") });
 
-// Loads the facts once per refresh and derives the seven steps; shared by the progress bar and the
+// Loads the facts once per refresh and derives the steps; shared by the progress bar and the
 // overview's "next step" card so both always agree.
-export function useJourneySteps(refresh = 0): Step[] {
-  const [facts, setFacts] = useState<Facts>({ requests: null, residency: null, payments: "unknown", paymentConfirmed: false });
+export const ReportResidency = createContext<(next: Residency) => void>(() => {});
+export const RefreshPaymentProgress = createContext<() => void>(() => {});
+
+export function useJourneySteps(refresh = 0, residencyDetail = false) {
+  const [facts, setFacts] = useState<Facts>({ requests: null, residency: null, payments: "unknown", paymentConfirmed: null });
+  const [paymentVersion, setPaymentVersion] = useState(0);
+  const refreshPaymentProgress = useCallback(() => setPaymentVersion(value => value + 1), []);
+
+  const reportResidency = useCallback((next: Residency) => {
+    setFacts(old => old.residency?.occupancyStatus === next.occupancyStatus && old.residency?.credentialStatus === next.credentialStatus
+      ? old : { ...old, residency: next });
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     const live = () => !controller.signal.aborted;
-    void listRequests(["income_precheck", "parking_general", "resident_review", "facility_booking"], 50, S2_USER_ID, controller.signal)
+    void listRequests(["income_precheck", "parking_general", "facility_booking"], 50, S2_USER_ID, controller.signal)
       .then((page) => live() && setFacts((f) => ({ ...f, requests: page.items })))
       .catch(() => undefined);
-    void getResidency().then((residency) => live() && setFacts((f) => ({ ...f, residency }))).catch(() => undefined);
-    void getPaymentsAvailability().then((availability) => {
-      if (!live()) return;
-      // GET /api/payments needs a lease id the browser cannot derive for the visitor's room, so the
-      // payment record stays unknown (null) unless occupancy proves it; never probe a fixed demo lease.
-      setFacts((f) => ({ ...f, payments: availability.state, paymentConfirmed: availability.state === "enabled" ? null : false }));
+    if (!residencyDetail) void getResidency(controller.signal).then(data => live() && reportResidency(data)).catch(() => undefined);
+    return () => controller.abort();
+  }, [refresh, residencyDetail, reportResidency]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void getPaymentProgress(controller.signal).then(({ paymentsEnabled, paymentConfirmed }) => {
+      if (!controller.signal.aborted) setFacts(f => ({
+        ...f, payments: paymentsEnabled ? "enabled" : "disabled", paymentConfirmed,
+      }));
+    }).catch(() => {
+      if (!controller.signal.aborted) setFacts(f => ({ ...f, payments: "unknown", paymentConfirmed: null }));
     });
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, paymentVersion]);
 
-  return buildSteps(facts);
+  return { steps: buildSteps(facts), reportResidency, refreshPaymentProgress };
 }
 
 // Index of the step a sub-page (?view=…) belongs to. Residency covers steps 3 and 4: pick the first
@@ -93,6 +105,7 @@ function viewStepIndex(steps: Step[], view: string): number {
 
 // Full bar on the overview; on a sub-page (view set) it shrinks to a one-line breadcrumb that expands.
 export function JourneyProgress({ steps, view }: { steps: Step[]; view?: string }) {
+  const stateLabel = stateLabels();
   const list = useRef<HTMLOListElement>(null);
   const doneCount = steps.filter((step) => step.state === "done").length;
   const currentIndex = steps.findIndex((step) => step.state !== "done");
@@ -132,11 +145,11 @@ export function JourneyProgress({ steps, view }: { steps: Step[]; view?: string 
   if (view && viewIndex >= 0) {
     const step = steps[viewIndex];
     return (
-      <nav className={`${styles.journey} ${styles.journeyCrumb}`} aria-label="租住全流程进度">
+      <nav className={`${styles.journey} ${styles.journeyCrumb}`} aria-label={t("Rental progress", "租住全流程进度")}>
         <button type="button" className={styles.journeyCrumbToggle} aria-expanded={open}
           aria-controls="journey-steps" onClick={() => setOpen((value) => !value)}>
-          租住流程 {viewIndex + 1}/{steps.length} · {step.label}
-          <small>{stateLabel[step.state]} · 已完成 {doneCount}/{steps.length}</small>
+          {t(`Step ${viewIndex + 1} of ${steps.length}`, `第 ${viewIndex + 1} 步，共 ${steps.length} 步`)} · {step.label}
+          <small>{stateLabel[step.state]} · {t("Complete", "已完成")} {doneCount}/{steps.length}</small>
           <span aria-hidden="true">›</span>
         </button>
         <div id="journey-steps" hidden={!open}>{items}</div>
@@ -145,9 +158,9 @@ export function JourneyProgress({ steps, view }: { steps: Step[]; view?: string 
   }
 
   return (
-    <nav className={styles.journey} aria-label="租住全流程进度">
+    <nav className={styles.journey} aria-label={t("Rental progress", "租住全流程进度")}>
       <p className={styles.journeySummary}>
-        租住流程 · 已完成 {doneCount} / {steps.length} 步
+        {t(`Rental progress · ${doneCount} of ${steps.length} complete`, `租住流程 · 已完成 ${doneCount} / ${steps.length} 步`)}
       </p>
       {items}
     </nav>

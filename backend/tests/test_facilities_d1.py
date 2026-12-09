@@ -143,7 +143,10 @@ def test_legacy_database_migration_preserves_data_and_is_reentrant(tmp_path):
 
     client = TestClient(create_app(settings=Settings(_env_file=None, zrent_db_path=str(path))))
     headers = {"X-ZRent-User-Id": "renter"}
-    assert client.get("/api/me/residency", headers=headers).json()["credentialStatus"] == "issued"
+    # Pre-receipt issuances remain intact in storage and cannot trigger duplicate registration.
+    status = client.get("/api/me/residency", headers=headers).json()
+    assert status["credentialStatus"] == "pending_issuance" and status["issuanceStage"] == "record_unverified"
+    assert client.post("/api/me/residency/issue", headers=headers, json={}).json() == status
     with db.write_transaction() as conn:
         conn.execute("UPDATE credential_issues SET status = 'revoked'")
         with pytest.raises(sqlite3.IntegrityError):

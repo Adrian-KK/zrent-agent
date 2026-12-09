@@ -272,9 +272,11 @@ def test_proof_request_is_owner_only_and_read_only(env):
 
 
 def test_confirmed_booking_commits_all_rows_and_hides_private_material(env):
+    assert count(env, "review_drafts") == count(env, "reviews") == 0
     req, presentation = authorize(env)
     calls = list(env.fake.calls)
     record = check_result(submit(env, req, presentation), "verified", "confirmed")
+    assert count(env, "review_drafts") == count(env, "reviews") == 0
     assert (record["calendarSyncStatus"], record["waitReason"], record["nextAction"]) == ("pending", "none", "none")
     assert env.fake.calls == calls
     book = by_request(env, "facility_bookings", req)

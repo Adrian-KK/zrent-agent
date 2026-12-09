@@ -15,6 +15,7 @@ from typing import Any, Literal
 from pydantic import ValidationError
 
 from app.audit.logger import write_audit_event
+from app.explorer import testnet_transaction_url
 from app.business.catalog import RULE_VERSION, RoomCatalog
 from app.business.contracts import (
     BusinessStatus,
@@ -60,6 +61,7 @@ from app.business.facility_time import HOUR, NEW_YORK, iter_open_intervals, new_
 from app.config import Settings
 from app.db.database import Database
 from app.db.facility_projection import calendar_sync_status, queue_projection, refresh_request_calendar
+from app.issuer.configuration import wallet_issuer_configured
 from app.issuer.residence_status import ResidenceIssue, ResidenceStatus, ResidenceStatusReader
 from app.payments.store import has_confirmed_payment
 from app.trust.badge import AgentBadgeGate, BadgeCheckError
@@ -220,7 +222,7 @@ class ZRentService:
         self.facility_queries = FacilitySlotQueries(
             db, facility_calendar or CalendarAvailability(
                 settings.zrent_calendar_agent_url, token.get_secret_value() if token else None,
-            ), self.facility_clock, settings.zrent_facility_calendar_map,
+            ), self.facility_clock, settings.zrent_facility_calendar_map, settings.zrent_facility_local_schedule,
         )
 
     def list_facilities(self, query: FacilityCatalogQuery) -> FacilityCatalogResponse:
@@ -301,7 +303,8 @@ class ZRentService:
                 WHERE r.facility_id = ? AND r.kind = 'capacity' AND s.slot_end_utc > ? AND c.resource_id IS NULL
             """, (facility_id, stamp)))
             for resource_id, hour in sorted(affected):
-                queue_projection(conn, resource_id, hour, stamp)
+                if not self.facility_queries.is_site_resource(resource_id):
+                    queue_projection(conn, resource_id, hour, stamp)
 
             conn.execute("""
                 INSERT INTO operations (
@@ -549,6 +552,17 @@ class ZRentService:
             "nextBefore": page[-1]["conversation_id"] if len(rows) > limit else None,
         }
 
+    def archive_chats(self, caller: CallerContext, conversation_id: str | None) -> dict:
+        if caller.actor_type != "renter":
+            raise DomainError(403, "permission_denied", "Renter access required.")
+        with self.db.write_transaction() as conn:
+            params = (caller.user_id, conversation_id, conversation_id)
+            where = "user_id = ? AND (? IS NULL OR conversation_id = ?)"
+            if conn.execute(f"SELECT 1 FROM conversation_runs WHERE {where} AND status = 'running'", params).fetchone():
+                raise DomainError(409, "run_in_progress", "Finish the active turn before removing this chat.")
+            changed = conn.execute(f"UPDATE conversations SET status = 'archived' WHERE {where} AND status = 'active'", params)
+            return {"removed": changed.rowcount}
+
     def list_conversation_runs(
         self, *, caller: CallerContext, conversation_id: str, before: str | None, limit: int,
     ) -> dict[str, Any]:
@@ -622,6 +636,7 @@ class ZRentService:
         conversation_id: str,
         client_message_id: str,
         text: str,
+        reply_locale: str = "en",
     ) -> tuple[int, dict[str, Any]]:
         text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
         now = _utc_now().isoformat()
@@ -671,11 +686,11 @@ class ZRentService:
             conn.execute(
                 """
                 INSERT INTO conversation_runs (
-                    run_id, conversation_id, user_id, client_message_id, text_hash,
+                    run_id, conversation_id, user_id, client_message_id, text_hash, reply_locale,
                     status, wait_reason, result_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 'running', 'none', NULL, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, 'running', 'none', NULL, ?, ?)
                 """,
-                (run_id, conversation_id, caller.user_id, client_message_id, text_hash, now, now),
+                (run_id, conversation_id, caller.user_id, client_message_id, text_hash, reply_locale, now, now),
             )
             row = conn.execute(
                 "SELECT * FROM conversation_runs WHERE run_id = ?", (run_id,)
@@ -751,6 +766,7 @@ class ZRentService:
             "ok": True,
             "runId": row["run_id"],
             "conversationId": row["conversation_id"],
+            "replyLocale": row["reply_locale"],
             "statusUrl": f"/api/conversations/{row['conversation_id']}/runs/{row['run_id']}",
             "status": row["status"],
             "waitReason": row["wait_reason"],
@@ -830,6 +846,7 @@ class ZRentService:
                 )
             elif action == RequestAction.income_precheck:
                 self._check_income_probing(conn, caller, canonical_target["roomId"], now_dt)
+                policy["registryIndex"] = self._next_income_registry(conn, caller.user_id, now_dt)
                 row = self._create_request_in_tx(conn, caller, action, canonical_target, policy, now_dt, operation_id)
             elif action == RequestAction.parking_general:
                 policy = self._residence_policy(conn, caller, action, canonical_target, now_dt)
@@ -932,6 +949,29 @@ class ZRentService:
                 retryable=exc.retryable,
                 next_action=NextAction.wait_service if exc.retryable else NextAction.none,
             ) from exc
+
+    def _next_income_registry(self, conn, user_id: str, now: datetime) -> int:
+        legacy = self.settings.zrent_income_registry_index
+        current = self.settings.zrent_wallet_income_registry_index
+        if current == legacy:
+            return current
+        delivered = conn.execute(
+            """SELECT 1 FROM wallet_credential_claims
+               WHERE user_id = ? AND kind = 'income' AND registry_index = ? AND registry_subindex = 0
+                 AND registration_verified_at IS NOT NULL AND wallet_saved_at IS NOT NULL
+                 AND rejected_at IS NULL AND julianday(valid_until) > julianday(?) LIMIT 1""",
+            (user_id, current, now.isoformat()),
+        ).fetchone()
+        if delivered:
+            return current
+        if not self.settings.zrent_public_demo_income_daily_limit or not wallet_issuer_configured(self.settings, "income"):
+            return legacy
+        # Existing legacy holders can keep using a credential previously verified for them.
+        used_legacy = conn.execute(
+            """SELECT 1 FROM requests WHERE user_id = ? AND action = 'income_precheck' AND proof_status = 'verified'
+               AND json_extract(receipt_json, '$.registryIndex') = ? LIMIT 1""", (user_id, legacy),
+        ).fetchone()
+        return legacy if used_legacy else current
 
     def _income_policy(self, target: dict[str, Any]) -> dict[str, Any]:
         room_id = target.get("roomId")
@@ -1150,13 +1190,15 @@ class ZRentService:
     ) -> list[ResidenceBinding]:
         bindings = self._residence_bindings(conn, caller.user_id, policy, now_dt)
         if policy["scope"] in FACILITY_PROOF_ACTIONS:
-            bindings = [
-                binding for binding in bindings
-                if (
-                    self.residence_status.read(binding.issue, now=now_dt) if statuses is None
-                    else statuses.get(binding.issue, ResidenceStatus("unknown", now_dt, "local"))
-                ).permits_use()
-            ]
+            if statuses is None:
+                statuses = {b.issue: self.residence_status.read(b.issue, now=now_dt) for b in bindings}
+            observed = [(b, statuses.get(b.issue)) for b in bindings]
+            bindings = [b for b, status in observed if status is not None and status.permits_use()]
+            if not bindings and any(status is None or status.unavailable() for _, status in observed):
+                raise DomainError(
+                    503, "registry_unavailable", "暂时无法核验测试网登记状态。请稍后在此页面重试。",
+                    retryable=True, next_action=NextAction.wait_service,
+                )
         if not bindings:
             raise DomainError(
                 422, "residence_required", "请确认当前租约、物业入住以及钱包 Residence 凭证签发均有效。",
@@ -1666,7 +1708,7 @@ class ZRentService:
                   stamp, req["expires_at"], target_digest))
             self._close_facility_booking(conn, booking, "cancelled", request_id, stamp)
             business, wait, next_action = BusinessStatus.completed, WaitReason.none, NextAction.none
-            calendar = CalendarSyncStatus.pending
+            calendar = CalendarSyncStatus(calendar_sync_status(conn, request_id=request_id))
             event, outcome = "booking.cancelled", "ok"
         conn.execute("""
             UPDATE requests SET version = version + 1, business_status = ?,
@@ -2323,7 +2365,7 @@ class ZRentService:
                 else self._allocate_facility_booking(conn, req, residence, now)
             )
             if business == BusinessStatus.confirmed:
-                calendar = CalendarSyncStatus.pending
+                calendar = CalendarSyncStatus(calendar_sync_status(conn, request_id=request_id))
                 wait, next_action = WaitReason.none, NextAction.none
                 event = "booking.rescheduled" if reschedule else "booking.confirmed"
             else:
@@ -2411,7 +2453,7 @@ class ZRentService:
 
         calendars = [
             self.facility_queries.calendar_map.get(resource_id, resources[resource_id]["calendar_id"])
-            for resource_id in atomic_ids
+            for resource_id in atomic_ids if not self.facility_queries.is_site_resource(resource_id)
         ]
         if not all(calendars) or len(set(calendars)) != len(calendars):
             return None
@@ -2534,7 +2576,8 @@ class ZRentService:
                     bookings.append((booking_id, 1))
                 if key in old_keys:
                     bookings.append((old_id, old["version"] + 1))
-                queue_projection(conn, resource_id, hour, stamp, request_id=request_id, bookings=bookings)
+                if not self.facility_queries.is_site_resource(resource_id):
+                    queue_projection(conn, resource_id, hour, stamp, request_id=request_id, bookings=bookings)
         except CapacityConflict:
             conn.execute("ROLLBACK TO SAVEPOINT facility_booking_alloc")
             conn.execute("RELEASE SAVEPOINT facility_booking_alloc")
@@ -2580,10 +2623,11 @@ class ZRentService:
         """, (booking_id, booking_id)).fetchall()
         for resource_id, hour in keys:
             self._release_facility_key(conn, booking_id, resource_id, hour)
-            queue_projection(
-                conn, resource_id, hour, stamp, request_id=request_id,
-                bookings=((booking_id, booking["version"] + 1),),
-            )
+            if not self.facility_queries.is_site_resource(resource_id):
+                queue_projection(
+                    conn, resource_id, hour, stamp, request_id=request_id,
+                    bookings=((booking_id, booking["version"] + 1),),
+                )
         conn.execute("DELETE FROM facility_booking_user_slots WHERE booking_id = ?", (booking_id,))
 
     def _publish_review(
@@ -2757,6 +2801,72 @@ class ZRentService:
             completed.append(booking_id)
         return completed
 
+    def booking_schedule(self, caller: CallerContext, facility: str | None = None,
+                         offset: int = 0, limit: int = 30) -> dict:
+        now = utc_text(self.facility_clock())
+        with self.db.read() as conn:
+            conn.execute("BEGIN")
+            rows = conn.execute("""
+                SELECT b.* FROM facility_bookings b
+                WHERE user_id = ? AND (? IS NULL OR facility_id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM hidden_booking_history h WHERE h.request_id = b.request_id)
+                ORDER BY CASE WHEN status = 'confirmed' AND end_utc > ? THEN 0 ELSE 1 END,
+                         CASE WHEN status = 'confirmed' AND end_utc > ? THEN start_utc END,
+                         start_utc DESC, booking_id
+                LIMIT ? OFFSET ?
+                """, (caller.user_id, facility, facility, now, now, limit + 1, offset)).fetchall()
+            items = []
+            for row in rows[:limit]:
+                state = row["status"]
+                if state == "confirmed" and row["end_utc"] <= now:
+                    state = "completed"
+                items.append({
+                    "bookingId": row["booking_id"], "requestId": row["request_id"], "bookingVersion": row["version"],
+                    "status": state, "canCancel": state == "confirmed" and row["start_utc"] > now,
+                    "calendarSyncStatus": calendar_sync_status(conn, booking=row),
+                    "slot": self._facility_slot(self._facility_booking_snapshot(row)).model_dump(mode="json"),
+                })
+            return {"items": items, "nextOffset": offset + limit if len(rows) > limit else None}
+
+    def hide_finished_facility_requests(self, caller: CallerContext, request_id: str | None) -> dict:
+        if caller.actor_type != "renter":
+            raise DomainError(403, "permission_denied", "Renter access required.")
+        now = utc_text(self.facility_clock())
+        with self.db.write_transaction() as conn:
+            eligible = """
+                SELECT r.request_id FROM requests r WHERE r.user_id=:user
+                  AND r.action IN ('facility_booking','facility_cancel','facility_reschedule')
+                  AND (:id IS NULL OR r.request_id=:id)
+                  AND (r.business_status IN ('completed','confirmed','cancelled','slot_conflict','stale_version','expired','failed')
+                    OR (r.business_status IN ('awaiting_confirmation','awaiting_proof') AND julianday(r.expires_at)<=julianday(:now)))
+                  AND NOT EXISTS (SELECT 1 FROM facility_bookings b WHERE b.request_id=r.request_id
+                                  AND b.status='confirmed' AND b.end_utc>:now)
+            """
+            params = {"user":caller.user_id, "id":request_id, "now":now}
+            if request_id and not conn.execute(eligible, params).fetchone():
+                raise DomainError(409, "request_not_removable", "Only your finished booking requests can be removed.")
+            changed = conn.execute("INSERT OR IGNORE INTO hidden_booking_history(request_id) " + eligible, params)
+            return {"removed":changed.rowcount}
+
+    def hide_booking_history(self, caller: CallerContext, booking_id: str | None) -> dict:
+        if caller.actor_type != "renter":
+            raise DomainError(403, "permission_denied", "Renter access required.")
+        now = utc_text(self.facility_clock())
+        with self.db.write_transaction() as conn:
+            if booking_id is not None:
+                row = conn.execute("SELECT status, end_utc FROM facility_bookings WHERE booking_id=? AND user_id=?",
+                                   (booking_id, caller.user_id)).fetchone()
+                if row is None:
+                    raise DomainError(404, "not_found_or_not_owned", "Booking not found.")
+                if row["status"] == "confirmed" and row["end_utc"] > now:
+                    raise DomainError(409, "booking_active", "Cancel the booking before removing its history.")
+            changed = conn.execute("""
+                INSERT OR IGNORE INTO hidden_booking_history (request_id)
+                SELECT request_id FROM facility_bookings WHERE user_id=?
+                  AND (? IS NULL OR booking_id=?) AND (status <> 'confirmed' OR end_utc <= ?)
+                """, (caller.user_id, booking_id, booking_id, now))
+            return {"removed": changed.rowcount}
+
     def get_facility_booking(self, *, caller: CallerContext | PropertyCaller, booking_id: str) -> BookingDetailResponse:
         now = self.facility_clock()
         check_entry = False
@@ -2883,7 +2993,7 @@ class ZRentService:
         if from_ts and to_ts and _parse_iso(from_ts) > _parse_iso(to_ts):
             raise DomainError(422, "invalid_input", "from 不能晚于 to。")
 
-        clauses = ["requests.user_id = ?"]
+        clauses = ["requests.user_id = ?", "NOT EXISTS (SELECT 1 FROM hidden_booking_history h WHERE h.request_id = requests.request_id)"]
         params: list[Any] = [caller.user_id]
         if types:
             unique_types = list(dict.fromkeys(t.value for t in types))
@@ -3078,6 +3188,11 @@ class ZRentService:
                 or self._booking_residence(conn, booking_id, user_id, now) != issue
             ):
                 raise DomainError(409, "stale_version", "Residence association has changed.")
+            if status.unavailable():
+                raise DomainError(
+                    503, "registry_unavailable", "暂时无法核验测试网登记状态。请稍后在此页面重试。",
+                    retryable=True, next_action=NextAction.wait_service,
+                )
             if not status.permits_use():
                 raise DomainError(422, "residence_required", "Current Residence status could not be confirmed as active.")
             self._record_residence_association(conn, issue, user_id, utc_text(now))
@@ -3235,59 +3350,46 @@ class ZRentService:
         action = "residency_self_issue"
         with self.db.write_transaction() as conn:
             now = _utc_now().isoformat()
-            # A replay of the newest self-issued occupancy takes precedence over older pending leases.
-            occupancy = conn.execute(
-                """
-                SELECT o.occupancy_id, o.version, o.confirmed_at, l.lease_id, l.room_id, l.holder_ref,
-                       (l.status = 'active' AND l.starts_at <= :now AND l.ends_at > :now) AS lease_active,
-                       i.issue_id, op.payload_hash AS saved_hash,
-                       json_extract(op.result_json, '$.expectedVersion') AS expected_version
-                FROM occupancies o
-                JOIN leases l USING (lease_id)
-                LEFT JOIN credential_issues i USING (occupancy_id)
-                LEFT JOIN operations op ON op.principal = :principal AND op.action = :action
-                                       AND op.operation_id = 'self-issue-' || o.occupancy_id
-                WHERE l.user_id = :user_id AND l.property_id = :property_id
-                -- With multiple active leases, this can confirm an older lease when the newest is
-                -- already confirmed. get_residency_status still reports the newest lease.
-                ORDER BY lease_active DESC, (o.confirmed_at IS NULL OR op.operation_id IS NOT NULL) DESC,
-                         l.starts_at DESC, o.occupancy_id DESC
-                LIMIT 1
-                """,
-                {"user_id": caller.user_id, "property_id": self.catalog.community["id"], "now": now,
-                 "principal": caller.principal, "action": action},
-            ).fetchone()
+            occupancy = self._current_renter_occupancy(conn, caller, now)
             if occupancy is None:
                 raise DomainError(404, "not_found_or_not_owned", "入住记录不存在或无权访问。")
 
             occupancy_id = occupancy["occupancy_id"]
             version = occupancy["version"]
             operation_id = f"self-issue-{occupancy_id}"
-            if occupancy["saved_hash"] is not None:
-                expected_version = occupancy["expected_version"]
+            if not occupancy["lease_active"] or occupancy["revoked_at"] is not None:
+                raise DomainError(409, "lease_not_active", "租约未生效或入住已失效。")
+            previous = conn.execute("""
+                SELECT payload_hash, json_extract(result_json, '$.expectedVersion') AS expected_version
+                FROM operations WHERE principal = ? AND action = ? AND operation_id = ?
+            """, (caller.principal, action, operation_id)).fetchone()
+            if previous is not None:
+                expected_version = previous["expected_version"]
                 if expected_version is None:
                     expected_version = version - int(occupancy["confirmed_at"] is not None)
                 payload_hash = _canonical_hash({"occupancyId": occupancy_id, "expectedVersion": expected_version})
-                if occupancy["saved_hash"] != payload_hash:
+                if previous["payload_hash"] != payload_hash:
                     raise DomainError(409, "idempotency_conflict", "入住确认与已保存的操作不一致。")
-            elif not occupancy["lease_active"]:
-                raise DomainError(409, "lease_not_active", "租约未生效或已失效，请核对租约后再确认入住。")
-            elif occupancy["confirmed_at"] is None:
-                if self.settings.zrent_enable_payments and not has_confirmed_payment(conn, occupancy["lease_id"]):
-                    raise DomainError(409, "payment_required", "该租约需先完成链上付款确认。")
+            if occupancy["issue_id"] is not None:
+                return self._residency_snapshot(conn, occupancy, now)
 
-                new_version = version + 1
+            if self.settings.zrent_enable_payments and not has_confirmed_payment(conn, occupancy["lease_id"]):
+                raise DomainError(409, "payment_required", "该租约需先完成链上付款确认。")
+
+            confirmed = occupancy["confirmed_at"] is not None
+            if not confirmed:
                 conn.execute(
                     "UPDATE occupancies SET version = ?, confirmed_at = ? WHERE occupancy_id = ?",
-                    (new_version, now, occupancy_id),
+                    (version + 1, now, occupancy_id),
                 )
-                conn.execute(
-                    """
-                    INSERT INTO credential_issues (issue_id, occupancy_id, holder_ref, status, created_at)
-                    VALUES (?, ?, ?, 'pending_issuance', ?)
-                    """,
-                    (f"issue_{uuid.uuid4().hex[:16]}", occupancy_id, occupancy["holder_ref"], now),
-                )
+            conn.execute(
+                """
+                INSERT INTO credential_issues (issue_id, occupancy_id, holder_ref, status, created_at)
+                VALUES (?, ?, ?, 'pending_issuance', ?)
+                """,
+                (f"issue_{uuid.uuid4().hex[:16]}", occupancy_id, occupancy["holder_ref"], now),
+            )
+            if previous is None:
                 conn.execute(
                     """
                     INSERT INTO operations (principal, action, operation_id, payload_hash,
@@ -3298,17 +3400,16 @@ class ZRentService:
                      _canonical_hash({"occupancyId": occupancy_id, "expectedVersion": version}),
                      occupancy_id, now, json.dumps({"expectedVersion": version})),
                 )
-                write_audit_event(
-                    conn,
-                    trace_id=caller.trace_id,
-                    actor_type="renter",
-                    event_type="renter.residency_self_issued",
-                    outcome="pending_issuance",
-                    operation_id=operation_id,
-                    metadata={"roomId": occupancy["room_id"], "version": new_version},
-                )
-
-        return self.get_residency_status(caller=caller)
+            write_audit_event(
+                conn,
+                trace_id=caller.trace_id,
+                actor_type="renter",
+                event_type="renter.residency_issuance_recovered" if confirmed else "renter.residency_self_issued",
+                outcome="pending_issuance",
+                operation_id=operation_id,
+                metadata={"roomId": occupancy["room_id"], "version": version if confirmed else version + 1},
+            )
+            return self._residency_snapshot(conn, self._current_renter_occupancy(conn, caller, now), now)
 
     def clear_own_history(self, *, caller: CallerContext) -> HistoryClearResult:
         if caller.actor_type != "renter":
@@ -3433,29 +3534,52 @@ class ZRentService:
             stamp = utc_text(self.facility_clock())
             affected_slots = {(row["resource_id"], row["slot_start_utc"]) for row in exclusive + capacity}
             for resource_id, hour in sorted(affected_slots):
-                queue_projection(conn, resource_id, hour, stamp, refresh_requests=False)
+                if not self.facility_queries.is_site_resource(resource_id):
+                    queue_projection(conn, resource_id, hour, stamp, refresh_requests=False)
         return deleted
 
-    def get_residency_status(self, *, caller: CallerContext) -> ResidencyStatus:
-        now = _utc_now().isoformat()
-        with self.db.read() as conn:
-            row = conn.execute(
-                """
-                SELECT credential_issues.status, leases.room_id
-                FROM leases
-                JOIN occupancies USING (lease_id)
-                JOIN credential_issues USING (occupancy_id)
-                WHERE leases.user_id = ? AND leases.property_id = ? AND leases.status = 'active'
-                      AND leases.starts_at <= ? AND leases.ends_at > ?
-                      AND occupancies.confirmed_at IS NOT NULL
-                ORDER BY occupancies.confirmed_at DESC, occupancies.occupancy_id DESC
-                LIMIT 1
-                """,
-                (caller.user_id, self.catalog.community["id"], now, now),
-            ).fetchone()
-        if row is None:
+    def _current_renter_occupancy(self, conn: sqlite3.Connection, caller: CallerContext, now: str) -> sqlite3.Row | None:
+        return conn.execute("""
+            SELECT o.occupancy_id, o.version, o.confirmed_at, o.revoked_at, l.lease_id, l.room_id, l.holder_ref,
+                   (l.status = 'active' AND l.starts_at <= :now AND l.ends_at > :now) AS lease_active,
+                   i.issue_id, i.status AS issue_status, r.issue_id AS receipt_id,
+                   CASE WHEN :renter AND s.registration_verified_at IS NOT NULL THEN r.transaction_hash END AS registration_hash
+            FROM leases l JOIN occupancies o USING (lease_id)
+            LEFT JOIN credential_issues i USING (occupancy_id)
+            LEFT JOIN credential_issue_receipts r ON r.issue_id = i.issue_id
+            LEFT JOIN credential_issuance_submissions s
+                ON s.issue_id = r.issue_id AND s.transaction_hash = r.transaction_hash AND s.status = 'issued'
+            WHERE l.user_id = :user_id AND l.property_id = :property_id
+            ORDER BY lease_active DESC, l.starts_at DESC, o.occupancy_id DESC LIMIT 1
+        """, {"user_id": caller.user_id, "property_id": self.catalog.community["id"], "now": now,
+              "renter": caller.actor_type == "renter"}).fetchone()
+
+    def _residency_snapshot(self, conn: sqlite3.Connection, row: sqlite3.Row | None, now: str) -> ResidencyStatus:
+        if row is None or not row["lease_active"] or row["confirmed_at"] is None:
             return ResidencyStatus()
-        residency = ResidencyStatus(occupancyStatus="confirmed", credentialStatus=row["status"])
+        status = "revoked" if row["revoked_at"] is not None else row["issue_status"] or "not_started"
+        residency = ResidencyStatus(occupancyStatus="confirmed", credentialStatus=status)
+        if status == "issued" and self.settings.zrent_concordium_network == "testnet":
+            residency.registrationExplorerUrl = testnet_transaction_url(row["registration_hash"])
+        if status == "issued" and row["receipt_id"] is None:
+            # Preserve the historic issue. An incomplete record must never queue another registration.
+            residency.credentialStatus = "pending_issuance"
+            residency.issuanceStage = "record_unverified"
+            residency.issuerTrackingEnabled = self.settings.residence_issuer_tracking_enabled
+        elif status == "pending_issuance":
+            residency.issuerTrackingEnabled = self.settings.residence_issuer_tracking_enabled
+            residency.issuanceStage = conn.execute("""
+                SELECT CASE
+                    WHEN EXISTS (SELECT 1 FROM credential_issuance_submissions WHERE issue_id = :id AND status = 'pending')
+                        THEN 'awaiting_finality'
+                    WHEN EXISTS (SELECT 1 FROM credential_issuance_submissions WHERE issue_id = :id AND status = 'rejected')
+                        THEN 'registration_rejected'
+                    WHEN EXISTS (SELECT 1 FROM credential_issuance_dispatches WHERE issue_id = :id
+                                 AND (expires_at > :now OR signed_commitment_digest IS NOT NULL))
+                        THEN 'issuer_claimed'
+                    ELSE 'awaiting_issuer'
+                END
+            """, {"id": row["issue_id"], "now": now}).fetchone()[0]
         room = self.catalog.get_room(row["room_id"])
         if room is not None:
             residency.roomId = row["room_id"]
@@ -3463,6 +3587,18 @@ class ZRentService:
             residency.buildingId = room["buildingId"]
             residency.zoneId = room["zoneId"]
         return residency
+
+    def get_residency_status(self, *, caller: CallerContext) -> ResidencyStatus:
+        now = _utc_now().isoformat()
+        with self.db.read() as conn:
+            return self._residency_snapshot(conn, self._current_renter_occupancy(conn, caller, now), now)
+
+    def current_rent_paid(self, caller: CallerContext) -> bool:
+        if caller.actor_type != "renter":
+            raise DomainError(403, "permission_denied", "Rent progress is available to the renter.")
+        with self.db.read() as conn:
+            occupancy = self._current_renter_occupancy(conn, caller, _utc_now().isoformat())
+            return bool(occupancy and occupancy["lease_active"] and has_confirmed_payment(conn, occupancy["lease_id"]))
 
     # ---------- Internal Write-Unknown Reconciliation ----------
 
@@ -3623,10 +3759,16 @@ class ZRentService:
             data = {
                 "roomId": policy.get("roomId"),
                 "roomName": policy.get("roomName"),
+                "registryIndex": policy["registryIndex"],
+                "claimRegistryIndex": self.settings.zrent_wallet_income_registry_index,
                 "monthlyRent": policy.get("monthlyRent"),
                 "minimumMonthlyIncome": policy.get("minimumMonthlyIncome"),
                 "currency": policy.get("currency", "USD"),
             }
+            if data["registryIndex"] != data["claimRegistryIndex"]:
+                data["canRestartWithClaimIssuer"] = (
+                    self._next_income_registry(conn, row["user_id"], _utc_now()) == data["claimRegistryIndex"]
+                )
         data.update(ruleVersion=policy.get("ruleVersion"), expiresAt=row["expires_at"])
         if receipt:
             data["verifiedAt"] = receipt.get("verifiedAt")

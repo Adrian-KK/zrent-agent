@@ -373,6 +373,11 @@ class ResidencyStatus(BaseModel):
     ok: Literal[True] = True
     occupancyStatus: Literal["not_confirmed", "confirmed"] = "not_confirmed"
     credentialStatus: Literal["not_started", "pending_issuance", "issued", "revoked"] = "not_started"
+    issuanceStage: Literal[
+        "awaiting_issuer", "issuer_claimed", "awaiting_finality", "registration_rejected", "record_unverified"
+    ] | None = None
+    issuerTrackingEnabled: bool | None = None
+    registrationExplorerUrl: str | None = None
     roomId: str | None = None
     roomName: str | None = None
     buildingId: str | None = None
@@ -411,6 +416,7 @@ class CreateConversationBody(StrictModel):
 
 
 class CreateRunBody(StrictModel):
+    locale: Literal["en", "zh"] = "en"
     clientMessageId: str = Field(..., min_length=1, max_length=128)
     text: str = Field(..., min_length=1, max_length=4000)
     stream: bool = True

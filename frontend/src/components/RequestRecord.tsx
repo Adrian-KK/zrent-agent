@@ -1,5 +1,8 @@
+import { flowLabel, roomDisplayName } from "../flowLabels";
+import { getLocale, text, useLocale } from "../i18n";
 import { type RunCard } from "../api/conversations";
 import { type RequestSummary } from "../api/requests";
+import { isFacilityAction } from "../api/facilities";
 import styles from "./Workspace.module.css";
 
 const actions: Record<string, string> = {
@@ -15,10 +18,30 @@ const statuses: Record<string, string> = {
   verified: "证明已通过", user_cancelled: "钱包操作已取消",
 };
 
-const displayDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+const displayDates = {
+  en: new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }),
+  zh: new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }),
+};
 
 export function recordTime(iso: string) {
-  return displayDate.format(new Date(iso));
+  return displayDates[getLocale()].format(new Date(iso));
+}
+
+export function requestSummary(item: RequestSummary): string {
+  const { action, summary } = item;
+  if (action === "income_precheck") {
+    const room = /^(\S+)\s+(.+)$/.exec(summary);
+    if (room) return room[1] + " " + roomDisplayName(room[2]);
+  }
+  if (action === "parking_general") {
+    const zone = /^([A-E]) 区普通停车$/.exec(summary);
+    if (zone) return text(`General parking · Zone ${zone[1]}`, summary);
+  }
+  if (action === "resident_review") {
+    const review = /^(\S+) 住户评价 · 第 (\d+) 版$/.exec(summary);
+    if (review) return text(`${review[1]} · Review version ${review[2]}`, summary);
+  }
+  return flowLabel(summary);
 }
 
 function requestLink(action: string, requestId: string, thread: boolean): string | undefined {
@@ -27,14 +50,19 @@ function requestLink(action: string, requestId: string, thread: boolean): string
     return thread ? "/verify/" + id + "?flow=agent" : "/status?view=precheck&requestId=" + id;
   }
   if (action === "parking_general") return "/status?view=parking&requestId=" + id;
-  if (action === "resident_review") return "/status?view=reviews&requestId=" + id;
+  if (action === "resident_review") return "/reviews?requestId=" + id;
+  if (isFacilityAction(action)) return thread ? "/verify/" + id + "?flow=agent" : "/status?view=facilities&requestId=" + id;
 }
 
 export function statusLabel(item: Pick<RunCard, "businessStatus" | "proofStatus">): string {
+  if (item.businessStatus === "published") return text("Published", "已发表");
+  if (item.businessStatus === "slot_conflict") return text("Slot unavailable", "时段已被占用");
+  if (item.businessStatus === "stale_version") return text("Booking changed", "预约已变更");
+  if (item.businessStatus === "processing") return text("Verifying", "正在核验");
   if (["proof_not_obtained", "verification_failed", "user_cancelled", "service_error"].includes(item.proofStatus)) {
-    return statuses[item.proofStatus];
+    return flowLabel(statuses[item.proofStatus]);
   }
-  return statuses[item.businessStatus] ?? item.businessStatus;
+  return flowLabel(statuses[item.businessStatus] ?? item.businessStatus);
 }
 
 export function RequestRecord({ item, status, thread = false }: {
@@ -42,13 +70,14 @@ export function RequestRecord({ item, status, thread = false }: {
   status?: string;
   thread?: boolean;
 }) {
+  useLocale();
   const href = requestLink(item.action, item.requestId, thread);
   const title = actions[item.action] ?? "租务申请";
   const body = (
     <span className={styles.requestBody}>
-      <span className={styles.requestTitle}>{title}</span>
-      <span className={styles.requestStatus}>{status ?? statusLabel(item)}</span>
-      {"summary" in item && item.summary && <span className={styles.requestSummary}>{item.summary}</span>}
+      <span className={styles.requestTitle}>{flowLabel(title)}</span>
+      <span className={styles.requestStatus}>{status ? flowLabel(status) : statusLabel(item)}</span>
+      {"summary" in item && item.summary && <span className={styles.requestSummary}>{requestSummary(item)}</span>}
       {!thread && "updatedAt" in item && <time dateTime={item.updatedAt} className={styles.requestSummary}>{recordTime(item.updatedAt)}</time>}
     </span>
   );
@@ -57,7 +86,7 @@ export function RequestRecord({ item, status, thread = false }: {
   return (
     <a href={href} className={styles.request} data-thread-request={thread || undefined} aria-current={selected ? "true" : undefined}>
       {body}
-      <span className={styles.requestAction}>{thread && item.action === "income_precheck" ? "打开确认卡" : "查看情况"}</span>
+      <span className={styles.requestAction}>{thread && (item.action === "income_precheck" || isFacilityAction(item.action)) ? flowLabel("打开确认卡") : flowLabel("查看情况")}</span>
     </a>
   );
 }

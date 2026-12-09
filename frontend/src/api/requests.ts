@@ -5,15 +5,32 @@ export const API_BASE =
   ((import.meta.env.VITE_ZRENT_API as string | undefined)?.trim() ||
     (import.meta.env.PROD ? window.location.origin : "http://127.0.0.1:8000")).replace(/\/+$/, "");
 
-// The confirmation page must use the same local renter as the CLI that created the request.
-export const DEV_USER_ID =
-  (import.meta.env.VITE_ZRENT_DEV_USER as string | undefined)?.trim() || "demo-renter";
+// Public demo visitors keep an anonymous identity in this browser. Local CLI
+// walkthroughs can still opt into the seeded accounts with the Vite settings.
+function browserRenter(): string {
+  const key = "zrent:visitor";
+  const fresh = () => "visitor-" + Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved && /^visitor-[a-f0-9]{32}$/.test(saved)) return saved;
+    const id = fresh();
+    localStorage.setItem(key, id);
+    return id;
+  } catch {
+    return fresh();
+  }
+}
 
-// Stage Two walkthrough (B02 payment, residency, parking, reviews) uses renter-demo-b02 by default.
+const visitor = import.meta.env.DEV ? undefined : browserRenter();
+export const DEV_USER_ID =
+  (import.meta.env.VITE_ZRENT_DEV_USER as string | undefined)?.trim() || visitor || "demo-renter";
+
+// Reuse the visitor identity across every public flow. Local development can use the seeded renter.
 export const S2_USER_ID =
   (import.meta.env.VITE_ZRENT_B02_USER as string | undefined)?.trim() ||
   (import.meta.env.VITE_ZRENT_DEV_USER as string | undefined)?.trim() ||
-  "renter-demo-b02";
+  visitor || "renter-demo-b02";
 
 export type ZoneId = "A" | "B" | "C" | "D" | "E";
 
@@ -23,6 +40,9 @@ export interface CardRef {
 }
 
 export interface RequestData {
+  slot?: import("./facilities").FacilitySlot;
+  bookingId?: string;
+  oldBooking?: { bookingId: string; bookingVersion: number; slot: import("./facilities").FacilitySlot };
   roomId?: string;
   roomName?: string;
   monthlyRent?: number;

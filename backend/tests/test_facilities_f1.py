@@ -204,6 +204,30 @@ def test_finalized_cis4_status_and_freshness(read_chain, wire, status):
     assert node.calls == [TX, "GetConsensusInfo", "InvokeInstance"]
 
 
+@pytest.mark.parametrize(("registration", "consensus", "view", "expected"), [
+    (1.15, 3.46, 3.17, "active"),  # Observed on Azure for a valid credential
+    (1.15, 3.46, 5.1, "unknown"),  # View too old for a new booking
+    (8.0, 6.5, 1.0, "unknown"),    # Whole lookup exceeded its transport budget
+])
+def test_chain_lookup_deadline_and_snapshot_freshness(read_chain, monkeypatch, registration, consensus, view, expected):
+    node, reader, issue = read_chain
+    elapsed = 0.0
+    monkeypatch.setattr(residence_status, "monotonic", lambda: elapsed)
+    reader.clock = lambda: NOW + timedelta(seconds=elapsed)
+
+    def delayed(req):
+        nonlocal elapsed
+        elapsed += {TX: registration, "GetConsensusInfo": consensus, "InvokeInstance": view}[req.url.path.split("/")[-1]]
+        return node(req)
+
+    reader.transport = httpx.MockTransport(delayed)
+    result = reader.read(issue, now=NOW)
+    assert result.status == expected
+    assert result.permits_use() is (expected == "active")
+    elapsed += 2.0
+    assert not result.permits_use()
+
+
 def test_timeout_after_active_is_unknown_and_rejected_without_cached_fallback(house, read_chain):
     node, reader, issue = read_chain
     assert reader.read(issue, now=NOW).permits_use()
@@ -211,8 +235,12 @@ def test_timeout_after_active_is_unknown_and_rejected_without_cached_fallback(ho
     assert reader.read(issue, now=NOW).status == "unknown"
     env = house.env
     request_id = make_draft(env)
-    error(consent(env, request_id), 422, "residence_required")
+    response = consent(env, request_id)
+    error(response, 503, "registry_unavailable")
+    assert response.json()["error"]["retryable"] is True
     assert node.calls.count("InvokeInstance") == 3
+    node.fail = False
+    assert consent(env, request_id).status_code == 200
 
 
 @pytest.mark.parametrize("fault", ["stale_head", "wrong_network", "wrong_holder", "missing_registry"])
@@ -263,7 +291,7 @@ def test_history_requires_property_and_matching_proof_then_entry_checks_current_
 
     state = SimpleNamespace(status="unknown")
     env.svc.residence_status.read = lambda issue, *, now: ResidenceStatus(state.status, now, "chain")
-    error(supplement(house, booked), 422, "residence_required")
+    error(supplement(house, booked), 503, "registry_unavailable")
     assert not all_rows(env, "facility_verified_residence_links")
     assert details(env, booked).json()["allowedActions"] == []
     state.status = "active"

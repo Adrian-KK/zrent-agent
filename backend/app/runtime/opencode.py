@@ -1,6 +1,7 @@
 """Private HTTP client for the pinned OpenCode 2.4.1 session API."""
 from dataclasses import dataclass
 import json
+import asyncio
 from urllib.parse import quote
 
 import httpx
@@ -8,6 +9,9 @@ import httpx
 
 class OpenCodeError(Exception):
     """An unavailable runtime or a response outside the pinned protocol."""
+    def __init__(self, message: str, code: str = "runtime_unavailable"):
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -40,9 +44,22 @@ class OpenCodeClient:
                 trust_env=False,
                 timeout=timeout,
             ) as client:
-                response = await client.request(method, path, **kwargs)
+                try:
+                    response = await client.request(method, path, **kwargs)
+                except (httpx.ConnectError, httpx.ReadError):
+                    if method != "GET":
+                        raise
+                    await asyncio.sleep(0.15)
+                    response = await client.request(method, path, **kwargs)
                 response.raise_for_status()
                 return response
+        except httpx.TimeoutException as exc:
+            raise TimeoutError("OpenCode request timed out") from exc
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            code = {401: "runtime_auth_failed", 403: "runtime_auth_failed", 429: "runtime_rate_limited",
+                    408: "runtime_timeout", 504: "runtime_timeout"}.get(status, "runtime_unavailable")
+            raise OpenCodeError(f"OpenCode HTTP {status}", code) from exc
         except httpx.HTTPError as exc:
             raise OpenCodeError("OpenCode 请求未完成。") from exc
 
@@ -64,7 +81,7 @@ class OpenCodeClient:
     async def send_message(self, session_id: str, message_id: str, text: str) -> None:
         response = await self._request(
             "POST", f"/api/session/{quote(session_id, safe='')}/prompt",
-            json={"id": message_id, "text": text},
+            json={"id": message_id, "text": text}, timeout=12,
         )
         item = self._data(response)
         if not isinstance(item, dict) or item.get("id") != message_id:

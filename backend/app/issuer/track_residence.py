@@ -36,13 +36,7 @@ class ResidenceIssuanceTracker:
 
     @property
     def enabled(self) -> bool:
-        token = self.settings.zrent_issuer_service_token
-        return (
-            self.settings.zrent_concordium_network == "testnet"
-            and token is not None
-            and bool(token.get_secret_value())
-            and self.settings.zrent_residence_registry_index is not None
-        )
+        return self.settings.residence_issuer_tracking_enabled
 
     def claim(self, body: ClaimResidenceIssuanceBody) -> ResidenceIssuanceClaim:
         registry = self.settings.zrent_residence_registry_index
@@ -67,6 +61,8 @@ class ResidenceIssuanceTracker:
                   AND i.status = 'pending_issuance' AND o.confirmed_at IS NOT NULL AND o.revoked_at IS NULL
                   AND l.status = 'active' AND l.starts_at <= ? AND l.ends_at > ?
                   AND (d.issue_id IS NULL OR d.operation_id = ? OR d.expires_at <= ?)
+                  AND NOT EXISTS (SELECT 1 FROM wallet_credential_claims w WHERE w.issue_id=i.issue_id
+                                  AND w.holder_key_hash IS NOT NULL)
                   AND (? IS NULL OR i.issue_id = ?)
                   AND NOT EXISTS (
                       SELECT 1 FROM credential_issuance_submissions s
@@ -90,7 +86,10 @@ class ResidenceIssuanceTracker:
                 """
                 INSERT INTO credential_issuance_dispatches (issue_id, operation_id, expires_at)
                 VALUES (?, ?, ?)
-                ON CONFLICT(issue_id) DO UPDATE SET operation_id = excluded.operation_id, expires_at = excluded.expires_at
+                ON CONFLICT(issue_id) DO UPDATE SET
+                    signed_holder_key_hash = CASE WHEN operation_id = excluded.operation_id THEN signed_holder_key_hash END,
+                    signed_commitment_digest = CASE WHEN operation_id = excluded.operation_id THEN signed_commitment_digest END,
+                    operation_id = excluded.operation_id, expires_at = excluded.expires_at
                 """,
                 (issue["issue_id"], body.operationId, (now + timedelta(minutes=10)).isoformat()),
             )
@@ -129,11 +128,13 @@ class ResidenceIssuanceTracker:
                 return ResidenceIssuanceTracking(credentialIssueId=issue_id, trackingStatus="issued")
 
             dispatch = conn.execute(
-                "SELECT operation_id FROM credential_issuance_dispatches WHERE issue_id = ?",
+                "SELECT operation_id, signed_holder_key_hash FROM credential_issuance_dispatches WHERE issue_id = ?",
                 (issue_id,),
             ).fetchone()
             if (dispatch["operation_id"] if dispatch else None) != body.operationId:
                 raise DomainError(409, "issuance_conflict", "签发任务已由其他操作领取。")
+            if dispatch and dispatch["signed_holder_key_hash"] not in (None, holder_key_hash):
+                raise DomainError(409, "issuance_conflict", "钱包登记公钥与本次签名的持有人不匹配。")
 
             linked = conn.execute(
                 """
@@ -192,11 +193,18 @@ class ResidenceIssuanceTracker:
             return
 
         if result["outcome"] == "success":
+            trace = result.get("trace")
+            if not isinstance(trace, list) or not all(isinstance(update, dict) for update in trace):
+                return
             try:
                 registration = finalized_registration(
                     result, transaction_hash, row["registry_index"], row["registry_subindex"], row["holder_key_hash"],
                 )
-                if registration is not None:
+            except (KeyError, TypeError, ValueError, OverflowError, OSError):
+                # An incomplete proxy response is not evidence that another registration is safe.
+                return
+            if registration is not None:
+                try:
                     record_confirmed_testnet_issuance(
                         self.db, self.catalog, issue_id=row["issue_id"], building_id=row["building_id"],
                         transaction_hash=transaction_hash, registry_index=row["registry_index"],
@@ -204,9 +212,9 @@ class ResidenceIssuanceTracker:
                         registration_verified=True,
                     )
                     return
-            except (KeyError, TypeError, ValueError, OverflowError, OSError):
-                # Malformed or unrelated finalized transactions cannot activate the credential.
-                pass
+                except ValueError:
+                    # Finalized, but no longer eligible (e.g. expiry or a different binding).
+                    pass
 
         with self.db.write_transaction() as conn:
             conn.execute(

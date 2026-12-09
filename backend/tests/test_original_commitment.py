@@ -12,7 +12,8 @@ from httpx import Response
 from pydantic import SecretStr
 import pytest
 
-from app.business.contracts import ResidenceIssuanceTracking, TrackResidenceIssuanceBody
+from app.business.contracts import ClaimResidenceIssuanceBody, ResidenceIssuanceTracking, TrackResidenceIssuanceBody
+from app.business.service import DomainError
 from app.config import Settings
 from app.db.seed_demo_residency import B02_DEMO_LEASE_ID, B02_DEMO_OCCUPANCY_ID, B02_DEMO_USER_ID, seed_b02_demo_lease
 from app.issuer.record_residence import record_confirmed_testnet_issuance
@@ -59,7 +60,7 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:
                 (ISSUE_ID, now.isoformat(), B02_DEMO_OCCUPANCY_ID),
             )
             conn.execute(
-                "INSERT INTO credential_issuance_dispatches VALUES (?, ?, ?)",
+                "INSERT INTO credential_issuance_dispatches (issue_id, operation_id, expires_at) VALUES (?, ?, ?)",
                 (ISSUE_ID, OPERATION_ID, (now + timedelta(minutes=10)).isoformat()),
             )
         yield app
@@ -113,6 +114,40 @@ def test_original_proof_rejects_unknown_issue(app: FastAPI) -> None:
     )
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found_or_not_owned"
+
+
+def test_original_claim_retry_preserves_wallet_binding(app: FastAPI) -> None:
+    tracker = app.state.residence_issuance
+    assert _post_proof(app).status_code == 200
+    replay = tracker.claim(ClaimResidenceIssuanceBody(holderRef="holder-demo-b02", operationId=OPERATION_ID))
+    assert replay.job and replay.job.credentialIssueId == ISSUE_ID
+    assert _post_proof(app, holderDid="did:ccd:testnet:pkc:" + "11" * 32).status_code == 409
+    assert _post_proof(app, commitmentHex=POINT_HEX[:-2] + "00").status_code == 409
+    with pytest.raises(DomainError) as error:
+        tracker.submit(ISSUE_ID, TrackResidenceIssuanceBody(
+            transactionHash=TRANSACTION_HASH, operationId=OPERATION_ID, holderRef="holder-demo-b02",
+            credentialPublicKey="11" * 32,
+        ))
+    assert error.value.code == "issuance_conflict"
+    assert _post_proof(app).status_code == 200
+    assert _submit(app).trackingStatus == "pending"
+
+
+def test_new_issuer_claim_can_resume_abandoned_wallet_setup(app: FastAPI) -> None:
+    tracker = app.state.residence_issuance
+    assert _post_proof(app).status_code == 200
+    fresh = ClaimResidenceIssuanceBody(holderRef="holder-demo-b02", operationId="new-issuance-operation")
+    assert tracker.claim(fresh).job is None
+    with tracker.db.write_transaction() as conn:
+        conn.execute("UPDATE credential_issuance_dispatches SET expires_at = ? WHERE issue_id = ?",
+                     ((datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(), ISSUE_ID))
+    renter_headers = {"X-ZRent-User-Id": B02_DEMO_USER_ID}
+    waiting = TestClient(app).get("/api/me/residency", headers=renter_headers).json()
+    assert waiting["credentialStatus"] == "pending_issuance"
+    assert waiting["issuanceStage"] == "issuer_claimed"
+    assert tracker.claim(fresh).job is not None
+    assert _post_proof(app).status_code == 409
+    assert _post_proof(app, operationId=fresh.operationId, holderDid="did:ccd:testnet:pkc:" + "11" * 32).status_code == 200
 
 
 @pytest.mark.parametrize("state", ["issued", "unconfirmed", "inactive", "expired", "not-started", "missing-room"])
@@ -175,12 +210,16 @@ def test_original_proof_rejects_bad_input(app: FastAPI, field: str, value: str) 
 @pytest.mark.parametrize("availability", ["no-signer", "wrong-network"])
 def test_original_proof_auth_precedes_signer_availability(app: FastAPI, availability: str) -> None:
     tracker = app.state.residence_issuance
+    client = TestClient(app)
+    assert client.get("/health").json()["residenceCommitmentSigningEnabled"] is True
     if availability == "no-signer":
         app.state.commitment_signer = None
     else:
         tracker.settings.zrent_concordium_network = "mainnet"
 
-    client = TestClient(app)
+    health = client.get("/health").json()
+    assert health["residenceCommitmentSigningEnabled"] is False
+    assert health["residenceIssuerTrackingEnabled"] is (availability == "no-signer")
     for headers in ({}, {"X-ZRent-Issuer-Token": token_urlsafe(32)}):
         response = client.post(PROOF_PATH, json=PROOF_BODY, headers=headers)
         assert response.status_code == 403
@@ -204,6 +243,12 @@ def test_original_proof_self_verification_failure_does_not_audit(app: FastAPI, m
     assert response.json()["error"]["code"] == "commitment_signer_unavailable"
     with app.state.residence_issuance.db.read() as conn:
         assert not conn.execute("SELECT 1 FROM audit_events").fetchone()
+
+
+def test_unresolved_vault_reference_does_not_enable_issuance() -> None:
+    cfg = Settings(zrent_issuer_service_token=SecretStr("@Microsoft.KeyVault(SecretUri=https://example.vault.azure.net/secrets/issuer)"))
+    assert cfg.zrent_issuer_service_token is None
+    assert cfg.residence_issuer_tracking_enabled is False
 
 
 def test_original_transaction_finalization_creates_residence_binding(app: FastAPI) -> None:

@@ -1,3 +1,19 @@
+.incomePage { width: min(100%, 52rem); margin-inline: auto; }
+.incomePage > .card { width: 100%; max-width: none; box-sizing: border-box; }
+.inPanel { min-width: 0; }
+.walletGuide {
+  margin: 0 auto 14px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  line-height: 1.5;
+}
+.walletGuide p { margin: 0 0 8px; }
+.walletGuide summary, .walletGuide button { cursor: pointer; }
+.walletGuide summary { color: var(--accent); font-weight: 650; }
+.walletGuide details[open] > summary { margin-bottom: 12px; }
+
 .card {
   max-width: 430px;
   margin: 0 auto;

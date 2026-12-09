@@ -1,0 +1,18 @@
+.schedule { margin: 0 0 26px; padding: clamp(16px, 2.4vw, 28px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.heading h3, .heading h4 { margin: 0; }
+.heading span, .slots span { font-size: .86rem; color: var(--muted); }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 12px; margin: 18px 0; }
+.filters label { display: grid; gap: 5px; color: var(--muted); font-size: .875rem; }
+.schedule button, .filters select, .filters input { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px 10px; min-width: 0; }
+.schedule button { cursor: pointer; }
+.schedule button:disabled { cursor: default; opacity: .65; }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 8px; padding: 0; list-style: none; margin: 12px 0 0; }
+.slots button { display: grid; width: 100%; text-align: start; gap: 4px; padding: 12px; }
+.slots button:hover:not(:disabled), .slots button:focus-visible { border-color: var(--accent); background: var(--soft); }
+.hours { color: var(--muted); margin: -4px 0 18px; }
+
+.agenda { list-style: none; padding: 0; }
+.agenda li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 0; border-top: 1px solid var(--line); }
+.agenda p { margin: .25rem 0 0; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }

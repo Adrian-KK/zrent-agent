@@ -62,6 +62,12 @@ export function listPayments(leaseId: string, userId: string = S2_USER_ID): Prom
   return apiCall<PaymentList>(`/api/payments?${params.toString()}`, {}, userId);
 }
 
+export function getPaymentProgress(signal: AbortSignal) {
+  return apiCall<{ paymentsEnabled: boolean; paymentConfirmed: boolean }>(
+    "/api/me/payment-progress", { signal }, S2_USER_ID,
+  );
+}
+
 // Shared wording so /status and /payment describe the disabled switch identically.
 export const PAYMENTS_DISABLED_TITLE = "测试网付款暂未开放";
 export const PAYMENTS_DISABLED_DETAIL = "服务端目前没有开启测试网付款，暂时不能创建付款。收入预检和其他申请进度不受影响。";

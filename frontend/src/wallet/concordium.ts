@@ -10,10 +10,20 @@ import {
 import type { ProofRequest } from "../api/requests";
 
 export const ACCOUNT_TRANSACTION_TYPE_TRANSFER_WITH_MEMO = 22;
+// Concordium Testnet /v0/genesisHash, also returned by the browser wallet's getSelectedChain().
+export const TESTNET_GENESIS = "4221332d34e1694168c2a0c0b3fd0f273809612cb13d000d5c2e00e85f50f796";
 
 export interface ConcordiumWallet {
+  grpcTransport?: import("@protobuf-ts/runtime-rpc").RpcTransport;
+  signMessage?(account: string, message: string): Promise<Record<string, Record<string, string>>>;
+  addWeb3IdCredential?(
+    credential: import("./credentialClaim").ClaimCredential<string | bigint>,
+    metadata: { url: string },
+    issue: (holderDid: string) => Promise<import("./credentialClaim").WalletIssueResult>,
+  ): Promise<string>;
   connect(): Promise<string | undefined | unknown>;
   getMostRecentlySelectedAccount?(): Promise<string | undefined>;
+  getSelectedChain?(): Promise<string | undefined>;
   requestVerifiablePresentation(challenge: string, statements: unknown[]): Promise<unknown>;
   sendTransaction?(
     accountAddress: string,
@@ -36,6 +46,7 @@ export type WalletResult =
 
 export type PaymentTransferResult =
   | { kind: "submitted"; transactionHash: string; payerAddress: string }
+  | { kind: "testnet_required" }
   | { kind: "cancelled" }
   | { kind: "unavailable" }
   | { kind: "error"; message: string };
@@ -182,6 +193,11 @@ export async function sendPaymentTransfer(
     }
     if (!payerAddress) {
       return { kind: "cancelled" };
+    }
+
+    const chain = await wallet.getSelectedChain?.();
+    if (chain?.toLowerCase() !== TESTNET_GENESIS) {
+      return { kind: "testnet_required" };
     }
 
     const payload = buildTransferWithMemoPayload(params);

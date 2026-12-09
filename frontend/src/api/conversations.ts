@@ -12,7 +12,9 @@ export interface RunCard {
 }
 
 export interface ConversationRun {
+  conversationId: string;
   runId: string;
+  replyLocale?: "en" | "zh" | null;
   status: RunStatus;
   createdAt: string;
   waitReason: string;
@@ -21,6 +23,7 @@ export interface ConversationRun {
 }
 
 export interface MessageInput {
+  locale?: "en" | "zh";
   clientMessageId: string;
   text: string;
 }

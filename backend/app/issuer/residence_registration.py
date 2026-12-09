@@ -10,7 +10,7 @@ TESTNET_SUBMISSION_STATUS = "https://wallet-proxy.testnet.concordium.com/v0/subm
 TRANSACTION_HASH = re.compile(r"[0-9a-f]{64}")
 
 
-def _is_residence_registration(event: str, holder_key: bytes) -> bool:
+def _is_credential_registration(event: str, holder_key: bytes, credential_type: str) -> bool:
     data = bytes.fromhex(event)
     if not data.startswith(b"\xf9" + holder_key) or len(data) < 36:
         return False
@@ -18,12 +18,13 @@ def _is_residence_registration(event: str, holder_key: bytes) -> bool:
     if hash_flag_offset >= len(data) or data[hash_flag_offset] not in (0, 1):
         return False
     type_offset = hash_flag_offset + 1 + 32 * data[hash_flag_offset]
-    return data[type_offset : type_offset + 10] == b"\x09Residence"
+    expected = credential_type.encode("ascii")
+    return data[type_offset : type_offset + 1 + len(expected)] == bytes([len(expected)]) + expected
 
 
 def finalized_registration(
     result: dict[str, Any], transaction_hash: str, registry_index: int, registry_subindex: int,
-    holder_key_hash: str,
+    holder_key_hash: str, credential_type: str = "Residence",
 ) -> tuple[bytes, datetime] | None:
     if (result.get("status"), result.get("outcome"), result.get("transactionHash")) != (
         "finalized", "success", transaction_hash,
@@ -47,7 +48,7 @@ def finalized_registration(
         holder_key = argument[:32]
         if hashlib.sha256(holder_key).hexdigest() != holder_key_hash:
             continue
-        if any(_is_residence_registration(event, holder_key) for event in update["events"]):
+        if any(_is_credential_registration(event, holder_key, credential_type) for event in update["events"]):
             if registration is not None:
                 return None
             expiry_ms = int.from_bytes(argument[42:50], "little")

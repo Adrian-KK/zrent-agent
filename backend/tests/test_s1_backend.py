@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import Request
+from fastapi.responses import HTMLResponse
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -96,6 +98,30 @@ def make_client(
     return TestClient(app), db_file, zk
 
 
+def test_direct_workspace_urls_keep_path_and_query_on_refresh(tmp_path: Path) -> None:
+    client, _, _ = make_client(tmp_path)
+
+    # Reproduce the deployment-7 entry mounting its pages after the API is created.
+    def workspace(request: Request) -> HTMLResponse:
+        return HTMLResponse("<main>ZRent</main>", headers={
+            "X-Test-Path": request.url.path, "X-Test-Query": request.scope["query_string"].decode(),
+        })
+
+    for path in ("/", "/status", "/c03", "/b02"):
+        client.app.add_api_route(path, workspace, methods=["GET", "HEAD"], include_in_schema=False)
+    query = "requestId=req_example&tag=first&tag=second&note=a%2Bb"
+    with client:
+        for path in ("/precheck", "/precheck/", "/residency", "/residency/", "/c03", "/b02", "/status"):
+            for method in ("GET", "HEAD"):
+                response = client.request(method, f"{path}?{query}", follow_redirects=False)
+                assert response.status_code == 200
+                assert response.request.url.path == path
+                assert response.headers["x-test-path"] == ("/status" if path.rstrip("/") in {"/precheck", "/residency"} else path)
+                assert response.headers["x-test-query"] == query
+                assert response.headers["content-type"].startswith("text/html")
+        assert client.get("/api/unrecognized").status_code == 404
+
+
 def test_property_confirms_b02_and_tenant_reads_issuance_status(tmp_path: Path) -> None:
     property_token = "local-property-test-token"
     client, db_path, _ = make_client(tmp_path, property_service_token=SecretStr(property_token))
@@ -113,6 +139,7 @@ def test_property_confirms_b02_and_tenant_reads_issuance_status(tmp_path: Path) 
     assert before.status_code == 200
     assert before.json() == {
         "ok": True, "occupancyStatus": "not_confirmed", "credentialStatus": "not_started",
+        "issuanceStage": None, "issuerTrackingEnabled": None, "registrationExplorerUrl": None,
         "roomId": None, "roomName": None, "buildingId": None, "zoneId": None,
     }
 
@@ -154,6 +181,7 @@ def test_property_confirms_b02_and_tenant_reads_issuance_status(tmp_path: Path) 
     assert after.status_code == 200
     assert after.json() == {
         "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "pending_issuance",
+        "issuanceStage": "awaiting_issuer", "issuerTrackingEnabled": False, "registrationExplorerUrl": None,
         "roomId": "B02", "roomName": "河畔公寓 · 两居室", "buildingId": "B02", "zoneId": "B",
     }
     assert client.get(residency_path, headers=runtime).json() == after.json()
@@ -188,6 +216,7 @@ def test_property_confirms_b02_and_tenant_reads_issuance_status(tmp_path: Path) 
 
     assert client.get(residency_path, headers=renter).json() == {
         "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "issued",
+        "issuanceStage": None, "issuerTrackingEnabled": None, "registrationExplorerUrl": None,
         "roomId": "B02", "roomName": "河畔公寓 · 两居室", "buildingId": "B02", "zoneId": "B",
     }
     assert client.get(residency_path, headers={"X-ZRent-User-Id": "another-renter"}).json() == before.json()
@@ -251,8 +280,51 @@ def test_confirmed_residency_with_unknown_catalog_room_returns_null_room_fields(
     assert residency.status_code == 200
     assert residency.json() == {
         "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "pending_issuance",
+        "issuanceStage": "awaiting_issuer", "issuerTrackingEnabled": False, "registrationExplorerUrl": None,
         "roomId": None, "roomName": None, "buildingId": None, "zoneId": None,
     }
+
+
+def test_retry_property_confirmation_recovers_missing_job_once_on_the_displayed_lease(tmp_path):
+    token = "local-property-test"
+    client, _, _ = make_client(tmp_path, property_service_token=SecretStr(token))
+    renter = {"X-ZRent-User-Id": B02_DEMO_USER_ID}
+    service = client.app.state.zrent_service
+    seed_b02_demo_lease(service.db, service.catalog.community["id"])
+    with service.db.write_transaction() as db:
+        db.execute("""
+            INSERT INTO leases SELECT 'older-lease', property_id, user_id, room_id, holder_ref, status,
+                                      '2020-01-01', ends_at FROM leases WHERE lease_id = ?
+        """, (B02_DEMO_LEASE_ID,))
+        db.execute("INSERT INTO occupancies (occupancy_id, lease_id) VALUES ('older-occupancy','older-lease')")
+    confirmation = client.post(
+        f"/api/property/occupancies/{B02_DEMO_OCCUPANCY_ID}/confirm",
+        headers={"X-ZRent-Property-Token": token, "Idempotency-Key": "test-recovery"},
+        json={"expectedVersion": 1},
+    ).json()
+    status_path = "/api/me/residency"
+    issue_path = status_path + "/issue"
+    assert client.get("/health").json()["residenceIssuerTrackingEnabled"] is False
+    assert client.post(issue_path, headers=renter, json={}).json()["issuanceStage"] == "awaiting_issuer"
+    with service.db.write_transaction() as db:
+        assert db.execute("SELECT COUNT(*) FROM credential_issues").fetchone()[0] == 1
+        assert not db.execute("SELECT confirmed_at FROM occupancies WHERE occupancy_id = 'older-occupancy'").fetchone()[0]
+        db.execute("DELETE FROM credential_issues WHERE issue_id = ?", (confirmation["credentialIssueId"],))
+    before = client.get(status_path, headers=renter).json()
+    assert (before["occupancyStatus"], before["credentialStatus"]) == ("confirmed", "not_started")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        retries = list(pool.map(lambda _: client.post(issue_path, headers=renter, json={}), range(2)))
+    assert all(response.status_code == 200 for response in retries)
+    after = retries[0].json()
+    assert after == retries[1].json() == client.get(status_path, headers=renter).json()
+    assert after["credentialStatus"] == "pending_issuance" and after["issuanceStage"] == "awaiting_issuer"
+    with service.db.read() as db:
+        assert db.execute("SELECT COUNT(*) FROM credential_issues").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM credential_issue_receipts").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM credential_issuance_submissions").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM audit_events WHERE event_type = 'renter.residency_issuance_recovered'").fetchone()[0] == 1
+        row = db.execute("SELECT version, confirmed_at FROM occupancies WHERE occupancy_id = ?", (B02_DEMO_OCCUPANCY_ID,)).fetchone()
+        assert tuple(row) == (confirmation["version"], confirmation["confirmedAt"])
 
 
 def test_issuer_reconciles_finalized_residence_and_retries_rejected_submission(
@@ -284,7 +356,10 @@ def test_issuer_reconciles_finalized_residence_and_retries_rejected_submission(
             registry = registry_index - 1
         else:
             assert transaction_hash == successful_hash
-            checked_success.set()
+            if not checked_success.is_set():
+                checked_success.set()
+                # A partial lookup cannot activate the credential or authorize a second submission.
+                return httpx.Response(200, json={**result, "trace": [None]}, request=httpx.Request("GET", url))
             if not can_finalize.is_set():
                 result["status"] = "committed"
             registry = registry_index
@@ -312,6 +387,7 @@ def test_issuer_reconciles_finalized_residence_and_retries_rejected_submission(
     seed_b02_demo_lease(service.db, service.catalog.community["id"])
 
     with TestClient(app) as client:
+        assert client.get("/health").json()["residenceIssuerTrackingEnabled"] is True
         property_headers = {"X-ZRent-Property-Token": property_token, "Idempotency-Key": "confirm-b02"}
         renter_headers = {"X-ZRent-User-Id": B02_DEMO_USER_ID}
         issuer_headers = {"X-ZRent-Issuer-Token": issuer_token}
@@ -328,6 +404,7 @@ def test_issuer_reconciles_finalized_residence_and_retries_rejected_submission(
         )
         assert occupancy.status_code == 200
         issue_id = occupancy.json()["credentialIssueId"]
+        assert client.get(residency, headers=renter_headers).json()["issuanceStage"] == "awaiting_issuer"
         endpoint = f"/api/internal/issuer/credential-issues/{issue_id}/transaction"
         task = client.post(claim_endpoint, headers=issuer_headers, json=claim).json()["job"]
         assert task == {
@@ -335,6 +412,7 @@ def test_issuer_reconciles_finalized_residence_and_retries_rejected_submission(
             "registryIndex": registry_index, "registrySubindex": 0,
         }
         assert client.post(claim_endpoint, headers=issuer_headers, json=claim).json()["job"] == task
+        assert client.get(residency, headers=renter_headers).json()["issuanceStage"] == "issuer_claimed"
         different_claim = {**claim, "operationId": "other-issuer-worker"}
         assert client.post(claim_endpoint, headers=issuer_headers, json=different_claim).json()["job"] is None
 
@@ -365,19 +443,25 @@ def test_issuer_reconciles_finalized_residence_and_retries_rejected_submission(
 
         assert submit(data) == "pending"
         wait_for_tracking(data, "rejected")
-        assert client.get(residency, headers=renter_headers).json()["credentialStatus"] == "pending_issuance"
+        rejected = client.post(residency + "/issue", headers=renter_headers, json={}).json()
+        assert rejected["credentialStatus"] == "pending_issuance" and rejected["issuanceStage"] == "registration_rejected"
 
         success = {**data, "transactionHash": successful_hash}
         assert submit(success) == "pending"
         assert checked_success.wait(3)
-        assert client.get(residency, headers=renter_headers).json()["credentialStatus"] == "pending_issuance"
+        pending = client.get(residency, headers=renter_headers).json()
+        assert pending["issuerTrackingEnabled"] and pending["issuanceStage"] == "awaiting_finality"
+        assert pending["registrationExplorerUrl"] is None
         assert client.post(endpoint, headers=issuer_headers, json={**success, "transactionHash": "c" * 64}).status_code == 409
         can_finalize.set()
 
         wait_for_tracking(success, "issued")
         assert submit(success) == "issued"
-        assert client.get(residency, headers=renter_headers).json()["credentialStatus"] == "issued"
-        assert client.get(residency, headers={"X-ZRent-User-Id": "other"}).json()["credentialStatus"] == "not_started"
+        issued = client.get(residency, headers=renter_headers).json()
+        assert issued["credentialStatus"] == "issued"
+        assert issued["registrationExplorerUrl"] == f"https://ccdexplorer.io/testnet/transaction/{successful_hash}"
+        other = client.get(residency, headers={"X-ZRent-User-Id": "other"}).json()
+        assert other["credentialStatus"] == "not_started" and other["registrationExplorerUrl"] is None
 
     with service.db.read() as db:
         receipt = db.execute(

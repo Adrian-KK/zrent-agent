@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,9 +23,17 @@ class Settings(BaseSettings):
     zrent_service_token: str = "zrent-dev-service-token-change-me"
     zrent_opencode_url: HttpUrl | None = None
     zrent_opencode_password: SecretStr | None = None
-    zrent_run_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    zrent_run_timeout_seconds: int = Field(default=55, ge=1, le=120)
     zrent_property_service_token: SecretStr | None = None
     zrent_issuer_service_token: SecretStr | None = None
+    zrent_issuer_bridge_url: HttpUrl | None = None
+    zrent_issuer_bridge_token: SecretStr | None = None
+    zrent_wallet_income_registry_index: int = Field(default=13235, ge=0, lt=2**63)
+    zrent_public_demo_income_daily_limit: int = Field(default=0, ge=0, le=100)
+    zrent_income_schema_url: str | None = None
+    zrent_income_metadata_url: str | None = None
+    zrent_residence_schema_url: str | None = None
+    zrent_residence_metadata_url: str | None = None
     # Residence registry (new issuer 13234:0, replaces 13178:0 whose key is lost).
     # The original issuance tracker and the commitment-signing replacement flow
     # both read this; None disables Residence issuance.
@@ -48,6 +56,7 @@ class Settings(BaseSettings):
     zrent_concordium_network: str = "testnet"
     zrent_income_registry_index: int = Field(default=13117, ge=0)
     zrent_enable_facilities: bool = False
+    zrent_facility_local_schedule: bool = True
     zrent_facility_calendar_map: str = Field(
         default=(
             "soccer-field-1=c22f48c5008c85be467b3e68ca218b73055b3ec0dfd49039ec0dc0df8b5c6e09@group.calendar.google.com,"
@@ -86,6 +95,25 @@ class Settings(BaseSettings):
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:3000,http://127.0.0.1:3000"
     )
+
+    @field_validator("zrent_issuer_service_token")
+    @classmethod
+    def resolve_issuer_service_token(cls, token: SecretStr | None) -> SecretStr | None:
+        # App Service can leave an unresolved Key Vault reference in the environment.
+        if token is not None:
+            value = token.get_secret_value().strip()
+            if not value or value.lower().startswith("@microsoft.keyvault("):
+                return None
+        return token
+
+    @property
+    def residence_issuer_tracking_enabled(self) -> bool:
+        token = self.zrent_issuer_service_token
+        return (
+            self.zrent_concordium_network == "testnet"
+            and token is not None and bool(token.get_secret_value())
+            and self.zrent_residence_registry_index is not None
+        )
 
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.zrent_cors_origins.split(",") if o.strip()]

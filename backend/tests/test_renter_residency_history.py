@@ -58,6 +58,7 @@ def test_self_issue_paid_new_room_and_retry(payments):
 
     expected = {
         "ok": True, "occupancyStatus": "confirmed", "credentialStatus": "pending_issuance",
+        "issuanceStage": "awaiting_issuer", "issuerTrackingEnabled": False, "registrationExplorerUrl": None,
         "roomId": ROOM, "roomName": "林荫公寓 · 一居室", "buildingId": "A01", "zoneId": "A",
     }
     first = client.post(ISSUE, headers=RENTER, json={})

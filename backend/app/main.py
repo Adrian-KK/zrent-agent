@@ -4,16 +4,22 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 import logging
+import os
+from pathlib import Path
+import subprocess
+import sys
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.concurrency import run_in_threadpool
 
 from app.api.commitment_routes import original_commitment_router, router as commitment_router
 from app.api.facility_access import router as access_router
 from app.api.routes import router as api_router
+from app.issuer.credential_resources import PublicCredentialResources
 from app.business.catalog import RoomCatalog
 from app.business.contracts import FACILITY_ACTIONS, ErrorDetail, ErrorEnvelope, NextAction
 from app.business.facility_contracts import facility_validation_message
@@ -25,6 +31,8 @@ from app.config import Settings
 from app.db.database import Database
 from app.issuer.sign_commitments import load_signer
 from app.issuer.track_residence import ResidenceIssuanceTracker
+from app.issuer.wallet_claims import WalletClaims
+from app.api.wallet_claims import router as wallet_claim_router
 from app.payments.service import PaymentService
 from app.runtime.conversation import ConversationRuntime
 from app.runtime.facility_tools import FacilityTools
@@ -32,6 +40,18 @@ from app.runtime.opencode import OpenCodeClient
 from app.trust.badge import AgentBadgeGate
 from app.trust.registry import RegistryBadgeGate
 from app.zk.verifier import CryptoVerifierClient, HttpConcordiumVerifier
+
+
+class WorkspacePageAliases:
+    """Use the deployed SPA entry for bookmarked business pages without redirecting the browser."""
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (scope["type"] == "http" and scope["method"] in {"GET", "HEAD"}
+                and scope["path"] in {"/precheck", "/precheck/", "/residency", "/residency/"}):
+            scope = {**scope, "path": "/status", "raw_path": b"/status"}
+        await self.app(scope, receive, send)
 
 
 def create_app(
@@ -92,6 +112,19 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        bridge_process = None
+        bridge_url = cfg.zrent_issuer_bridge_url
+        if (cfg.zrent_concordium_network == "testnet" and os.getenv("ZRENT_ISSUER_BINARY_PATH")
+                and bridge_url and bridge_url.host == "127.0.0.1" and bridge_url.port == 8100):
+            try:
+                bridge_process = subprocess.Popen(
+                    [sys.executable, "-m", "uvicorn", "app.issuer.deployed_bridge:app",
+                     "--app-dir", str(Path(__file__).resolve().parents[1]),
+                     "--host", "127.0.0.1", "--port", "8100", "--no-access-log"],
+                    stdin=subprocess.DEVNULL,
+                )
+            except OSError:
+                logging.getLogger(__name__).warning("Could not start the managed Testnet issuer bridge.")
         workers = [
             asyncio.create_task(service_worker.run())
             for service_worker in (issuance, payments)
@@ -100,6 +133,13 @@ def create_app(
         try:
             yield
         finally:
+            if bridge_process is not None and bridge_process.poll() is None:
+                bridge_process.terminate()
+                try:
+                    await asyncio.to_thread(bridge_process.wait, 4)
+                except subprocess.TimeoutExpired:
+                    bridge_process.kill()
+                    await asyncio.to_thread(bridge_process.wait)
             for worker in workers:
                 worker.cancel()
             for worker in workers:
@@ -112,8 +152,10 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.residence_issuance = issuance
+    app.state.wallet_claims = WalletClaims(service, issuance)
     app.state.commitment_signer = commitment_signer
     app.state.payments = payments
+    app.add_middleware(WorkspacePageAliases)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list(),
@@ -121,6 +163,7 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(PublicCredentialResources)
     app.state.zrent_service = service
     app.state.facility_access = access
     app.state.settings = cfg
@@ -199,6 +242,11 @@ def create_app(
             "facilitiesEnabled": cfg.zrent_enable_facilities,
             "siteAccessEnabled": access.enabled,
             "paymentsEnabled": payments.enabled,
+            "residenceIssuerTrackingEnabled": issuance.enabled,
+            "residenceCommitmentSigningEnabled": issuance.enabled and app.state.commitment_signer is not None,
+            "incomeWalletClaimConfigured": app.state.wallet_claims.enabled("income"),
+            "residenceWalletClaimConfigured": app.state.wallet_claims.enabled("residence"),
+            "publicDemoIncomeEnabled": app.state.wallet_claims.enabled("income") and cfg.zrent_public_demo_income_daily_limit > 0,
             "roomsLoaded": len(catalog.rooms_list),
         }
 
@@ -206,6 +254,7 @@ def create_app(
     app.include_router(access_router)
     app.include_router(commitment_router)
     app.include_router(original_commitment_router)
+    app.include_router(wallet_claim_router)
     return app
 
 

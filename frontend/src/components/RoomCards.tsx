@@ -1,8 +1,10 @@
+import { flowLabel, roomDisplayName } from "../flowLabels";
+import { useLocale } from "../i18n";
 // Room cards under an Agent reply: each room mentioned in the reply gets a card with a one-click
 // income pre-check that uses the room's full catalog roomId (existing GET /api/rooms/{id} + POST /api/requests).
 import { useEffect, useState } from "react";
 import { apiCall, createDraft, S2_USER_ID } from "../api/requests";
-import { NoticeDetail, toNotice, type Notice } from "./Feedback";
+import { formatNotice, NoticeDetail, toNotice, type Notice } from "./Feedback";
 import styles from "./Workspace.module.css";
 
 interface Room {
@@ -43,12 +45,14 @@ export function openPrecheck(requestId: string) {
 }
 
 export function RoomCards({ text, disabled = false }: { text: string; disabled?: boolean }) {
+  const { t } = useLocale();
   const ids = roomIdsIn(text).join(",");
   const [rooms, setRooms] = useState<Room[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ roomId: string; notice: Notice } | null>(null);
 
   useEffect(() => {
+    setRooms([]);
     if (!ids) return;
     let cancelled = false;
     void Promise.all(ids.split(",").map(getRoom)).then((found) => {
@@ -72,23 +76,23 @@ export function RoomCards({ text, disabled = false }: { text: string; disabled?:
 
   if (!rooms.length) return null;
   return (
-    <ul className={styles.roomCards} aria-label="提到的房源">
+    <ul className={styles.roomCards} aria-label={flowLabel("提到的房源")}>
       {rooms.map((room) => (
         <li key={room.roomId} className={styles.roomCard}>
-          <span className={styles.roomCardTitle}>{room.name}</span>
+          <span className={styles.roomCardTitle}>{room.roomId} · {roomDisplayName(room.name.split("·")[0].trim())}</span>
           <span className={styles.roomCardMeta}>
-            房源 {room.roomId}{room.layoutLabel ? " · " + room.layoutLabel : ""}{room.areaSqM ? ` · ${room.areaSqM}㎡` : ""}
+            {room.layoutLabel ? roomDisplayName(room.layoutLabel) : flowLabel("房源")}{room.areaSqM ? ` · ${room.areaSqM} m²` : ""}
           </span>
           <span className={styles.roomCardMeta}>
-            月租 ${room.monthlyRent.toLocaleString("en-US")}
-            {room.minimumMonthlyIncome ? ` · 收入门槛 $${room.minimumMonthlyIncome.toLocaleString("en-US")}/月` : ""}
+            {flowLabel("月租 $")}{room.monthlyRent.toLocaleString("en-US")}
+            {room.minimumMonthlyIncome ? t(` · Minimum income $${room.minimumMonthlyIncome.toLocaleString("en-US")}/month`, ` · 收入门槛 $${room.minimumMonthlyIncome.toLocaleString("en-US")}/月`) : ""}
           </span>
           <button type="button" className={styles.secondary} disabled={disabled || busy !== null}
             onClick={() => void start(room.roomId)}>
-            {busy === room.roomId ? "正在发起…" : "发起收入预检"}
+            {busy === room.roomId ? flowLabel("正在发起…") : flowLabel("发起收入预检")}
           </button>
           {error?.roomId === room.roomId && (
-            <div className={styles.feedback} role="alert">{error.notice.message}<NoticeDetail code={error.notice.code} /></div>
+            <div className={styles.feedback} role="alert">{formatNotice(error.notice)}<NoticeDetail code={error.notice.code} /></div>
           )}
         </li>
       ))}
