@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { API_BASE } from "../api/requests";
-import { NoticeDetail, toNotice, type Notice } from "./Feedback";
+import { LoadFailed, LoadingCard, toNotice, type Notice } from "./Feedback";
 import { getResidency, type CredentialStatus, type Residency } from "../api/residency";
 import workspace from "./Workspace.module.css";
 
@@ -67,7 +67,7 @@ export function B02Card({ fixed, children }: Props) {
         setLoadError(null);
       } catch (err) {
         if (stopped) return;
-        const message = toNotice(err, `连不上后端，请确认 ${API_BASE} 已启动`);
+        const message = toNotice(err, "暂时连不上服务，请稍后刷新。");
         // 没读到过状态就整张卡报错；已经有卡就只提示，继续轮询。
         setResidency((r) => {
           if (r) setNotice("暂时没查到最新状态，会自动重试。");
@@ -89,9 +89,9 @@ export function B02Card({ fixed, children }: Props) {
 
   if (!residency) {
     return loadError ? (
-      <div role="alert">加载失败：{loadError.message}<NoticeDetail code={loadError.code} /></div>
+      <LoadFailed notice={loadError} detail={loadError.code ? undefined : `无法连接 ${API_BASE}`} variant="residency" />
     ) : (
-      <p>正在加载入住状态…</p>
+      <LoadingCard label="正在加载入住状态…" variant="residency" />
     );
   }
 
@@ -124,10 +124,24 @@ export function B02Card({ fixed, children }: Props) {
         {notice && <p>{notice}</p>}
       </div>
 
-      {!fixed && residency.credentialStatus === "issued" && (
+      {!fixed && (
         <nav className={workspace.serviceLinks} aria-label="居民服务">
-          <a href="/status?view=parking">申请居民停车 ↗</a>
-          <a href="/status?view=reviews">发布匿名评价 ↗</a>
+          {/* In-site navigation, so → (not ↗). Before issuance both stay locked, matching the journey bar. */}
+          {residency.credentialStatus === "issued" ? (
+            <>
+              <a href="/status?view=parking">申请居民停车 <span aria-hidden="true">→</span></a>
+              <a href="/status?view=reviews">发布匿名评价 <span aria-hidden="true">→</span></a>
+            </>
+          ) : (
+            <>
+              <span className={workspace.lockedLink} aria-disabled="true">
+                申请居民停车<small>未解锁 · 需先取得居住凭证</small>
+              </span>
+              <span className={workspace.lockedLink} aria-disabled="true">
+                发布匿名评价<small>未解锁 · 需先取得居住凭证</small>
+              </span>
+            </>
+          )}
         </nav>
       )}
       {children}

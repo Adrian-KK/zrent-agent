@@ -269,6 +269,9 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
       }
       if (controller.signal.aborted) throw new Error("等待 Agent 超时，可以重新连接同一轮。");
       settle(item.key, run);
+      // A finished run proves the service is reachable; clears a stale "offline" left by an earlier
+      // failure (the reconnect path skips the health check).
+      setBackend("ready");
     } catch (error) {
       if (execution.current !== controller) return;
       setTurns((items) => items.map((turn) => turn.key === item.key
@@ -287,7 +290,7 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (draft.length > MAX_MESSAGE) return;
+    if (draft.length > MAX_MESSAGE || backend === "offline") return;
     send(draft, true);
   }
 
@@ -342,7 +345,14 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
     if (active && !detailOpen) composer.current?.focus();
   }
 
-  const connection = { checking: "连接中", ready: "业务 API 已连接", unconfigured: "Agent 未配置", offline: "连接已断开" }[backend];
+  const connection = { checking: "正在连接服务…", ready: "连接正常", unconfigured: "Agent 未配置", offline: "连接已断开" }[backend];
+  // Normal states show only the dot; the explanation appears on hover/focus.
+  const quietConnection = backend === "ready" || backend === "checking";
+  const offline = backend === "offline";
+  function retryConnection() {
+    setBackend("checking");
+    refreshWorkspace();
+  }
 
   return (
     <div className={styles.workspace} hidden={!active} data-detail={detailOpen}>
@@ -398,7 +408,7 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
                 <h3 className={styles.promptsTitle}>需要办理什么？点一下直接发送</h3>
                 <div className={styles.prompts}>
                   {prompts.map((prompt) => (
-                    <button type="button" key={prompt.label} disabled={!!busy || !!retry || loadingHistory}
+                    <button type="button" key={prompt.label} disabled={!!busy || !!retry || loadingHistory || offline}
                       onClick={() => send(prompt.text)}>{prompt.label}</button>
                   ))}
                 </div>
@@ -442,6 +452,13 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
                 <button type="button" className={styles.secondary} onClick={() => void execute(retry, !!retry.runId)}>重连上一轮</button>
               </div>
             )}
+            {offline && (
+              <div role="alert">
+                <button type="button" className={styles.offlineBanner} onClick={retryConnection}>
+                  连接已断开，点此重试
+                </button>
+              </div>
+            )}
             <div className={styles.inputRow}>
               <textarea
                 ref={composer} rows={1} value={draft} aria-label="发给 Agent 的消息"
@@ -463,7 +480,7 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
                 </button>
               ) : (
                 <button className={styles.primary} type="submit"
-                  disabled={!draft.trim() || draft.length > MAX_MESSAGE || !!retry || loadingHistory}><span>发送 ↑</span></button>
+                  disabled={!draft.trim() || draft.length > MAX_MESSAGE || !!retry || loadingHistory || offline}><span>发送 ↑</span></button>
               )}
               </div>
             </div>
@@ -477,9 +494,10 @@ export function AgentPage({ active, detail, requestRevision, historyHost, onOpen
             <div className={styles.composerMeta}>
               <p className={styles.inputNote}>请勿在对话中填写收入金额或证件信息。</p>
               <button
-                type="button" className={styles.connection} data-state={backend}
-                title="重新检查连接" onClick={() => refreshWorkspace()}
-              >{connection}</button>
+                type="button" className={styles.connection} data-state={backend} data-quiet={quietConnection}
+                data-tip={`${connection}（点击重新检查）`} aria-label={`${connection}，点击重新检查连接`}
+                onClick={retryConnection}
+              >{quietConnection ? null : connection}</button>
             </div>
           </form>
         </section>

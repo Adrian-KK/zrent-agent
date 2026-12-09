@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 import { API_BASE, ApiError, DEV_USER_ID, getRequest, listRequests, S2_USER_ID, type RequestSummary, type ZRentRequest } from "../api/requests";
 import { RequestRecord } from "../components/RequestRecord";
 import { C03Card } from "../components/C03Card";
+import { LoadFailed, LoadingCard, type Notice } from "../components/Feedback";
 import styles from "../components/Workspace.module.css";
 
-type LoadState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; request: ZRentRequest };
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "error"; notice: Notice; detail?: string }
+  | { kind: "ready"; request: ZRentRequest };
 
 function idFromUrl(): string | null {
   const { pathname, search } = window.location;
@@ -58,8 +62,10 @@ export function C03Page({ embedded = false, onRequestChange }: { embedded?: bool
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        const message = error instanceof ApiError ? error.message : "连不上后端，请确认 " + API_BASE + " 已启动。";
-        setState({ kind: "error", message });
+        // API errors keep their own (plain-language) reason; a network failure gets a calm message and the
+        // service address moves into 技术详情.
+        if (error instanceof ApiError) setState({ kind: "error", notice: { message: error.message, code: error.code } });
+        else setState({ kind: "error", notice: { message: "暂时连不上服务，请稍后刷新。" }, detail: "无法连接 " + API_BASE });
       });
     return () => { cancelled = true; };
   }, [requestId, userId]);
@@ -68,9 +74,9 @@ export function C03Page({ embedded = false, onRequestChange }: { embedded?: bool
 
   switch (state.kind) {
     case "loading":
-      return <p role="status">正在加载申请…</p>;
+      return <LoadingCard label="正在加载申请…" />;
     case "error":
-      return <p role="alert">加载失败：{state.message}</p>;
+      return <LoadFailed notice={state.notice} detail={state.detail} />;
     case "ready":
       return (
         <C03Card

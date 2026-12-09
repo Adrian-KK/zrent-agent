@@ -22,7 +22,7 @@
 }
 
 .tag {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--action);
   background: var(--soft);
@@ -31,7 +31,7 @@
 }
 
 .tagGreen {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: #146c3b;
   background: #e8f6ee;
@@ -40,7 +40,7 @@
 }
 
 .tagAmber {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: #8a4b00;
   background: #fff4e5;
@@ -49,20 +49,20 @@
 }
 
 .status {
-  font-size: 13px;
+  font-size: var(--fs-base);
   font-weight: 600;
   color: var(--muted);
 }
 
 .title {
   margin: 14px 0 4px;
-  font-size: 21px;
+  font-size: var(--fs-lg);
   line-height: 1.3;
 }
 
 .subtitle {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -83,25 +83,25 @@
 
 .rows dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 
 .rows dd {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 
 .highlight {
-  font-size: 19px !important;
+  font-size: var(--fs-lg) !important;
   font-weight: 700 !important;
   color: var(--ink);
 }
 
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px !important;
+  font-size: var(--fs-sm) !important;
   word-break: break-all;
 }
 
@@ -112,7 +112,7 @@
 }
 
 .field label {
-  font-size: 13px;
+  font-size: var(--fs-base);
   font-weight: 600;
   color: var(--ink);
 }
@@ -126,7 +126,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-base);
   background: var(--surface);
   color: var(--ink);
 }
@@ -163,11 +163,11 @@
 }
 
 .zoneBtn strong {
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 
 .zoneBtn span {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -183,7 +183,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   background: var(--surface);
-  font-size: 13px;
+  font-size: var(--fs-base);
   cursor: pointer;
   color: var(--ink);
 }
@@ -207,7 +207,7 @@
   padding: 12px 16px;
   border: 0;
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
   color: var(--gold);
   background: var(--action);
@@ -227,7 +227,7 @@
   padding: 11px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
   color: var(--ink);
   background: var(--surface);
@@ -246,7 +246,7 @@
   padding: 11px 14px;
   border: 1px solid #f5c2c7;
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: var(--fs-base);
   font-weight: 600;
   color: #b42318;
   background: #fff5f5;
@@ -266,7 +266,7 @@
   gap: 4px;
   padding: 12px 14px;
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: var(--fs-base);
   line-height: 1.5;
   margin-bottom: 12px;
 }
@@ -308,7 +308,7 @@
 
 .reviewBody {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.55;
   color: var(--ink);
   white-space: pre-wrap;
@@ -321,7 +321,7 @@
 }
 
 .pill {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--ink);
   background: var(--soft);
@@ -331,7 +331,7 @@
 
 .meta {
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   word-break: break-all;
 }
@@ -340,7 +340,7 @@
   margin-top: 14px;
   padding-top: 10px;
   border-top: 1px solid var(--soft);
-  font-size: 13px;
+  font-size: var(--fs-base);
   color: var(--muted);
 }
 
@@ -362,7 +362,7 @@
   border: 1px dashed var(--line-strong);
   border-radius: 8px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 
@@ -381,7 +381,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 
 .link {
@@ -403,7 +403,7 @@
 }
 
 /* Payment verification: indeterminate bar + elapsed seconds (display only). */
-.verifyProgress { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.verifyProgress { display: flex; align-items: center; gap: 10px; font-size: var(--fs-base); color: var(--muted); }
 .verifyBar { position: relative; flex: none; width: 96px; height: 4px; overflow: hidden; border-radius: 999px; background: var(--line); }
 .verifyBar i { position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: var(--action); }
 @media (prefers-reduced-motion: no-preference) {
@@ -412,4 +412,46 @@
 @keyframes verify-slide {
   from { transform: translateX(-100%); }
   to { transform: translateX(250%); }
+}
+
+/* Payment (pending): cancel is a quiet text link kept at least 16px below the primary button. */
+.cancelRow { margin-top: 16px; }
+.textLinkDanger {
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: #b42318;
+  font-size: var(--fs-base);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.textLinkDanger:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Reviews: public list first, the write form opens from this bar. */
+.composeBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.composeBar p { margin: 0; font-size: var(--fs-base); line-height: 1.5; color: var(--muted); }
+.composeBar .primary, .composeBar .secondary { flex: 0 0 auto; }
+.fieldHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.counter { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.hint { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--muted); }
+
+/* Public review item: check-mark label, larger body, one grey meta line at the bottom. */
+.verifiedMark { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); font-weight: 600; color: #146c3b; }
+.verifiedMark[data-historical="true"] { color: #8a4b00; }
+.verifiedMark svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.reviewMeta { margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); }
+
+/* Phones: tighter card padding, smaller title, label-above-value rows. */
+@media (max-width: 580px) {
+  .card { padding: 16px; }
+  .title { font-size: 1.15rem; } /* 18.4px: between the 1rem and 1.3rem steps on purpose (review item #1). */
+  .rows > div { flex-direction: column; align-items: flex-start; gap: 2px; }
 }

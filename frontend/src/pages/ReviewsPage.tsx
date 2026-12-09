@@ -119,6 +119,11 @@ export function ReviewsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<Notice | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
+  // The write form is folded by default; it opens on demand, or straight away when the URL restores an
+  // in-progress review request (so a refresh never hides a draft the user is working on).
+  const [composeOpen, setComposeOpen] = useState(
+    () => new URLSearchParams(window.location.search).has("requestId"),
+  );
 
   async function refreshPublicReviews(appendCursor?: string | null) {
     setLoadingPublic(true);
@@ -360,6 +365,7 @@ export function ReviewsPage() {
   }
 
   function handleStartAnotherReview() {
+    setComposeOpen(true);
     setBody("");
     setSelectedTags([]);
     setSavedBody(null);
@@ -372,9 +378,34 @@ export function ReviewsPage() {
     syncUrl(null, null, null);
   }
 
+  // A saved draft / restored request keeps the form open: it holds work in progress.
+  const inProgress = draft !== null || request !== null;
+  const formOpen = composeOpen || inProgress;
+  const missing = [
+    !body.trim() ? "再写点评价内容" : null,
+    selectedTags.length === 0 ? "至少选 1 个分类" : null,
+  ].filter(Boolean).join("，并");
+
   return (
     <div className={styles.page}>
-      <section className={styles.card} aria-label="写一条住户匿名评价">
+      <div className={styles.composeBar}>
+        <p>想分享你的居住体验？发布前需要用居住凭证验证住户身份。</p>
+        {!inProgress && (
+          <button
+            type="button"
+            className={composeOpen ? styles.secondary : styles.primary}
+            aria-expanded={composeOpen}
+            aria-controls="review-compose"
+            onClick={() => setComposeOpen((open) => !open)}
+          >
+            {composeOpen ? "收起评价表单" : "写评价"}
+          </button>
+        )}
+      </div>
+
+      {formOpen && (
+      <>
+      <section className={styles.card} id="review-compose" aria-label="写一条住户匿名评价">
         <header className={styles.header}>
           <span className={styles.tag}>住户匿名评价</span>
           <span className={styles.status}>社区：{DEMO_COMMUNITY_ID}</span>
@@ -399,8 +430,11 @@ export function ReviewsPage() {
         </div>
 
         <div className={styles.field}>
-          <label>评价分类（1–5 个，请自行选择）</label>
-          <div className={styles.chipRow}>
+          <div className={styles.fieldHead}>
+            <label id="review-tags-label">评价分类（1–5 个，请自行选择）</label>
+            <span className={styles.counter} aria-live="polite">已选 {selectedTags.length}/5</span>
+          </div>
+          <div className={styles.chipRow} role="group" aria-labelledby="review-tags-label">
             {REVIEW_TAG_OPTIONS.map((opt) => {
               const active = selectedTags.includes(opt.key);
               return (
@@ -436,6 +470,9 @@ export function ReviewsPage() {
                   : "保存草稿，准备住户身份验证"}
             </button>
           </div>
+        )}
+        {view !== "published" && busy === null && missing && (
+          <p className={styles.hint}>保存前还需要：{missing}。</p>
         )}
         {view !== "published" && !draft && (
           <p className={styles.meta}>
@@ -618,6 +655,8 @@ export function ReviewsPage() {
           </details>
         </section>
       )}
+      </>
+      )}
 
       <section className={styles.card} aria-label="社区公开评价">
         <header className={styles.header}>
@@ -643,14 +682,10 @@ export function ReviewsPage() {
           <div className={styles.reviewList}>
             {publicReviews.map((item, idx) => (
               <article key={`${item.verifiedAt}-${idx}`} className={styles.reviewItem}>
-                <div className={styles.header}>
-                  <span className={item.historical ? styles.tagAmber : styles.tagGreen}>
-                    {item.historical ? "已验证住户（历史记录）" : "已验证住户"}
-                  </span>
-                  <span className={styles.meta} style={{ marginTop: 0 }}>
-                    验证于 {formatDateTime(item.verifiedAt)}
-                  </span>
-                </div>
+                <span className={styles.verifiedMark} data-historical={item.historical}>
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                  {item.historical ? "已验证住户（历史记录）" : "已验证住户"}
+                </span>
                 <p className={styles.reviewBody}>{item.body}</p>
                 <div className={styles.pillList}>
                   {item.tags.map((tag) => (
@@ -659,9 +694,9 @@ export function ReviewsPage() {
                     </span>
                   ))}
                 </div>
-                <div className={styles.meta} style={{ marginTop: 0 }}>
-                  居住资格有效至 {formatDateTime(item.validUntil)} · 作者身份已隐藏
-                </div>
+                <p className={styles.reviewMeta}>
+                  验证于 {formatDateTime(item.verifiedAt)} · 居住资格有效至 {formatDateTime(item.validUntil)} · 作者身份已隐藏
+                </p>
               </article>
             ))}
           </div>

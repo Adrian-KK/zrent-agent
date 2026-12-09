@@ -74,6 +74,7 @@ export function ParkingPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<Notice | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
+  const [rezoneOpen, setRezoneOpen] = useState(false);
 
   async function refreshHistory() {
     const sequence = ++historySequence.current;
@@ -151,6 +152,7 @@ export function ParkingPage() {
     try {
       const created = await createParkingRequest(selectedZone, undefined, S2_USER_ID);
       setRequest(created);
+      setRezoneOpen(false);
       syncUrlRequestId(created.requestId);
       void refreshHistory();
     } catch (err) {
@@ -269,18 +271,47 @@ export function ParkingPage() {
   }
 
   const zone = request?.data.zoneId ?? selectedZone;
+  // An in-progress request (still to confirm / waiting for the wallet) goes to the top and the zone
+  // form folds into "换个区域重新申请"; finished requests keep the form open below the card.
+  const inProgress = view === "confirm" || view === "waiting";
+  const formFolded = inProgress && !rezoneOpen;
 
-  return (
-    <div className={workspace.parkingLayout} data-request-open={!!request}>
+  const errorBanner = error && (
+    <div className={styles.bannerError} role="alert" style={{ marginTop: 12 }}>
+      <strong>办理出错</strong>
+      <span>{error.message}</span>
+      <NoticeDetail code={error.code} />
+      <span>
+        办理停车前，需要物业已确认入住并为你签发居住凭证。{" "}
+        <a className={styles.link} href="/status?view=residency">
+          查看入住凭证 →
+        </a>
+      </span>
+    </div>
+  );
+
+  const zoneForm = (
       <section className={workspace.parkingForm} aria-labelledby="parking-title">
         <header className={workspace.serviceIntro}>
           <div>
-            <h2 id="parking-title">居民停车</h2>
+            <h2 id="parking-title">{request ? "重新选择停车区域" : "居民停车"}</h2>
             <p>选择停车区域，使用居住凭证核验资格。物业需先确认入住并签发凭证。</p>
           </div>
+          {inProgress && (
+            <button
+              type="button"
+              className={workspace.secondary}
+              aria-expanded={rezoneOpen}
+              aria-controls="parking-zone-form"
+              onClick={() => setRezoneOpen((open) => !open)}
+            >
+              {rezoneOpen ? "收起" : "换个区域重新申请"}
+            </button>
+          )}
         </header>
 
-        <div className={styles.zoneGrid} role="group" aria-label="选择停车区域">
+        <div id="parking-zone-form" hidden={formFolded}>
+        <div className={`${styles.zoneGrid} ${workspace.zoneGridTight}`} role="group" aria-label="选择停车区域">
           {ZONES.map((z) => {
             const active = selectedZone === z.id;
             return (
@@ -300,7 +331,7 @@ export function ParkingPage() {
           })}
         </div>
 
-        <div className={styles.actions}>
+        <div className={`${styles.actions} ${workspace.zoneSubmit}`}>
           <button
             type="button"
             className={styles.primary}
@@ -314,21 +345,15 @@ export function ParkingPage() {
                 : `核验 ${selectedZone} 区停车资格`}
           </button>
         </div>
+        </div>
 
-        {error && (
-          <div className={styles.bannerError} role="alert" style={{ marginTop: 12 }}>
-            <strong>办理出错</strong>
-            <span>{error.message}</span>
-            <NoticeDetail code={error.code} />
-            <span>
-              办理停车前，需要物业已确认入住并为你签发居住凭证。{" "}
-              <a className={styles.link} href="/status?view=residency">
-                查看入住凭证 →
-              </a>
-            </span>
-          </div>
-        )}
+        {!request && errorBanner}
       </section>
+  );
+
+  return (
+    <div className={workspace.parkingLayout} data-request-open={!!request}>
+      {!request && zoneForm}
 
       {request && view && (
         <section className={styles.card} aria-label="当前停车申请">
@@ -427,7 +452,7 @@ export function ParkingPage() {
             <div className={styles.bannerWarn} role="status">
               <strong>未能出示证明：你的居住凭证不在 {zone} 区范围内</strong>
               <span>
-                钱包无法为 {zone} 区生成符合条件的证明（例如 B02 住户申请 A 区）。请在上方换一个区域，重新发起申请。
+                钱包无法为 {zone} 区生成符合条件的证明（例如 B02 住户申请 A 区）。请在下方换一个区域，重新发起申请。
               </span>
             </div>
           )}
@@ -441,6 +466,8 @@ export function ParkingPage() {
               </strong>
             </div>
           )}
+
+          {errorBanner}
 
           <details className={styles.details}>
             <summary>技术详情</summary>
@@ -483,6 +510,8 @@ export function ParkingPage() {
           </details>
         </section>
       )}
+
+      {request && zoneForm}
 
       <section className={workspace.parkingHistory} aria-labelledby="parking-history-title">
         <header className={workspace.asideHeader}>

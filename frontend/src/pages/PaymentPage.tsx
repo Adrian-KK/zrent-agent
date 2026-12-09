@@ -534,17 +534,20 @@ export function PaymentPage() {
                 >
                   {busy === "wallet" ? "请在 Concordium 钱包里确认…" : `用钱包支付 ${payment.amountCcd} CCD`}
                 </button>
-                {!confirmCancel && (
+              </div>
+              {/* Cancel is a quiet text link kept ≥16px below the primary button so it is not tapped by mistake. */}
+              {!confirmCancel && (
+                <div className={styles.cancelRow}>
                   <button
                     type="button"
-                    className={styles.danger}
+                    className={styles.textLinkDanger}
                     onClick={() => setConfirmCancel(true)}
                     disabled={busy !== null}
                   >
                     {busy === "cancel" ? "正在取消…" : "取消付款"}
                   </button>
-                )}
-              </div>
+                </div>
+              )}
               {confirmCancel && (
                 <div className={styles.bannerWarn} role="alertdialog" aria-label="确认取消付款">
                   <strong>确定取消这笔付款吗？</strong>

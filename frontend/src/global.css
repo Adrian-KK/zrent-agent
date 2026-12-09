@@ -14,6 +14,11 @@
   --action-hover: #393020;
   --success: #315742;
   --danger: #923a32;
+  /* Four-step type scale shared by StageTwo and Workspace modules (rem, 16px root). */
+  --fs-sm: 0.75rem;    /* captions, tags, meta */
+  --fs-base: 0.875rem; /* body text, labels, buttons */
+  --fs-md: 1rem;       /* reading text, section headings */
+  --fs-lg: 1.3rem;     /* card / welcome titles */
   --radius: 7px;
   --duration: 160ms;
   --ease-out: cubic-bezier(.2, .75, .2, 1);

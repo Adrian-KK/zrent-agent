@@ -141,12 +141,23 @@ function App() {
       <header className={styles.asideHeader}>
         <h2 tabIndex={-1} data-detail-heading>确认卡</h2>
         <span className={styles.detailActions}>
+          {/* One group: 44px round icon buttons, each with a visible caption (no hover-only tooltip). */}
           {!historyOpen && (
-            <button type="button" className={styles.textAction} aria-controls="workspace-history"
-              onClick={() => setHistoryPreference(true)}>历史</button>
+            <button type="button" className={styles.iconAction} aria-controls="workspace-history"
+              onClick={() => setHistoryPreference(true)}>
+              <span className={styles.iconCircle} aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+              </span>
+              <small>历史</small>
+            </button>
           )}
           {/* Closing only hides the card; the request itself is untouched. */}
-          <a href="/" className={styles.closeCard} aria-label="关闭确认卡（不会取消申请）" title="关闭确认卡（不会取消申请）">×</a>
+          <a href="/" className={styles.iconAction} aria-label="关闭确认卡（不会取消申请）">
+            <span className={styles.iconCircle} aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" /></svg>
+            </span>
+            <small aria-hidden="true">关闭</small>
+          </a>
         </span>
       </header>
       <C03Page embedded onRequestChange={() => setRequestRevision((revision) => revision + 1)} />

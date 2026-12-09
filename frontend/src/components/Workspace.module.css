@@ -22,7 +22,7 @@
   letter-spacing: -.025em;
   text-decoration: none;
 }
-.network { color: #cfc2af; font-size: .75rem; white-space: nowrap; }
+.network { color: #cfc2af; font-size: var(--fs-sm); white-space: nowrap; }
 .masthead a:focus-visible { outline-color: var(--gold); outline-offset: 4px; }
 
 .layout {
@@ -55,7 +55,7 @@
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
-  font-size: .69rem;
+  font-size: var(--fs-sm);
   line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
@@ -73,7 +73,7 @@
   border-radius: 999px;
   background: var(--action);
   color: var(--surface);
-  font-size: .75rem;
+  font-size: var(--fs-sm);
   opacity: 0;
   pointer-events: none;
   transform: translateX(-4px);
@@ -104,12 +104,12 @@
   border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
-  font-size: .9rem;
+  font-size: var(--fs-base);
   font-weight: 620;
   cursor: pointer;
 }
 .newConversation:hover:not(:disabled) { background: var(--soft); border-color: var(--accent); }
-.historyPanel .asideHeader h2 { font-size: .78rem; font-weight: 600; color: var(--muted); }
+.historyPanel .asideHeader h2 { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 .historyPanel .historyRow { border-color: transparent; margin-block-end: 2px; }
 .historyPanel .historyRow[aria-current="true"] { border-color: var(--line); }
 .main {
@@ -154,7 +154,7 @@
   padding-block: 27px 18px;
 }
 .welcome { max-width: 44rem; padding: clamp(22px, 6vh, 58px) 0 8px; }
-.welcome h2 { margin: 0 0 12px; font-size: 1.35rem; font-weight: 600; letter-spacing: -.022em; }
+.welcome h2 { margin: 0 0 12px; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -.022em; }
 .prompts { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .prompts button {
   padding: 0;
@@ -188,7 +188,7 @@
   background: transparent;
   color: var(--ink);
   min-height: 38px;
-  font-size: .875rem;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 .secondary:hover:not(:disabled) { background: var(--soft); border-color: var(--accent); }
@@ -198,7 +198,7 @@
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: .75rem;
+  font-size: var(--fs-sm);
 }
 .connection::before {
   content: "";
@@ -214,7 +214,7 @@
 .connection:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .turn + .turn { margin-top: 22px; }
 .userMessage, .agentMessage p {
-  font-size: .9375rem;
+  font-size: var(--fs-md);
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -229,7 +229,7 @@
 }
 .agentMessage { max-width: 68ch; min-width: 0; }
 .agentMessage p { margin: 4px 0 10px; }
-.markdown { font-size: .9375rem; line-height: 1.65; overflow-wrap: anywhere; }
+.markdown { font-size: var(--fs-md); line-height: 1.65; overflow-wrap: anywhere; }
 .markdown ul, .markdown ol { margin: 4px 0 10px; padding-left: 1.3em; }
 .markdown li + li { margin-top: 2px; }
 .markdown strong { font-weight: 650; }
@@ -244,7 +244,7 @@
   border-radius: var(--radius);
   -webkit-overflow-scrolling: touch;
 }
-.markdownTable table { width: 100%; border-collapse: collapse; font-size: .875rem; line-height: 1.5; }
+.markdownTable table { width: 100%; border-collapse: collapse; font-size: var(--fs-base); line-height: 1.5; }
 .markdownTable th, .markdownTable td {
   padding: 7px 10px;
   border-bottom: 1px solid var(--line);
@@ -255,8 +255,8 @@
 .markdownTable td + td, .markdownTable th + th { border-left: 1px solid var(--line); }
 .markdownTable th { background: var(--soft); font-weight: 650; }
 .markdownTable tbody tr:last-child td { border-bottom: 0; }
-.speaker { color: var(--muted); font-size: .75rem; font-weight: 650; }
-.feedback { margin: 8px 0; color: var(--muted); font-size: .875rem; line-height: 1.5; }
+.speaker { color: var(--muted); font-size: var(--fs-sm); font-weight: 650; }
+.feedback { margin: 8px 0; color: var(--muted); font-size: var(--fs-base); line-height: 1.5; }
 .feedback[role="alert"] { color: var(--danger); }
 .composer { padding-block: 14px 2px; }
 .inputRow {
@@ -287,7 +287,7 @@
   background: transparent;
   color: var(--ink);
   caret-color: var(--accent);
-  font-size: .9375rem;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 .inputRow textarea::placeholder { color: var(--muted); opacity: 1; }
@@ -300,7 +300,7 @@
   border: 1px solid var(--action);
   color: var(--gold);
   background: var(--action);
-  font-size: .875rem;
+  font-size: var(--fs-base);
   font-weight: 650;
 }
 .primary:not(:disabled):hover { background: var(--action-hover); border-color: var(--action-hover); }
@@ -308,14 +308,14 @@
 .primary:disabled { background: var(--soft); border-color: var(--line); color: var(--muted); }
 .composerMeta, .recovery { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px 14px; }
 .composerMeta { margin-top: 8px; }
-.inputNote, .recovery { color: var(--muted); font-size: .75rem; line-height: 1.5; }
+.inputNote, .recovery { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
 .inputNote { margin: 0; }
 .recovery { margin-bottom: 7px; }
 
 .context { min-width: 0; padding: 24px 0 22px clamp(20px, 3.4vw, 46px); border-left: 1px solid var(--line); }
 .asideHeader { display: flex; align-items: center; justify-content: space-between; gap: 9px; margin: 0 0 12px; }
-.asideHeader h2 { margin: 0; font-size: 1.05rem; font-weight: 650; }
-.textAction { padding: 6px 2px; border: 0; background: transparent; color: var(--accent); font-size: .875rem; text-decoration: none; }
+.asideHeader h2 { margin: 0; font-size: var(--fs-md); font-weight: 650; }
+.textAction { padding: 6px 2px; border: 0; background: transparent; color: var(--accent); font-size: var(--fs-base); text-decoration: none; }
 .textAction:hover { text-decoration: underline; text-underline-offset: 4px; }
 .request {
   display: flex;
@@ -338,16 +338,16 @@
   color: var(--accent);
 }
 .requestBody { min-width: 0; align-self: center; }
-.requestTitle { font-size: .875rem; font-weight: 650; }
-.requestStatus, .requestSummary { display: block; color: var(--muted); font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+.requestTitle { font-size: var(--fs-base); font-weight: 650; }
+.requestStatus, .requestSummary { display: block; color: var(--muted); font-size: var(--fs-base); line-height: 1.5; overflow-wrap: anywhere; }
 .requestSummary { margin-top: 2px; }
-.requestAction { flex: none; color: var(--accent); font-size: .8125rem; }
+.requestAction { flex: none; color: var(--accent); font-size: var(--fs-base); }
 .requestAction::after { margin-left: 5px; }
 .detail { animation: reveal var(--duration) var(--ease-out) both; }
 @keyframes reveal {
   from { opacity: .6; transform: translateX(5px); }
 }
-.back { display: inline-block; margin-bottom: 18px; color: var(--accent); font-size: .875rem; text-underline-offset: 4px; }
+.back { display: inline-block; margin-bottom: 18px; color: var(--accent); font-size: var(--fs-base); text-underline-offset: 4px; }
 .back::before { margin: 0 7px 2px 2px; transform: rotate(-135deg); }
 .serviceLinks { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
 .serviceLinks a { color: var(--accent); text-underline-offset: 4px; font-weight: 600; }
@@ -384,7 +384,7 @@
 .statusDetail { padding-block: 24px; }
 .statusDetail > [aria-label="收入预检卡"], .statusDetail > [aria-label="入住凭证卡"] { margin-inline: auto; }
 .turnMeta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; }
-.turnMeta time { color: var(--muted); font-size: .73rem; }
+.turnMeta time { color: var(--muted); font-size: var(--fs-sm); }
 .historyRow {
   display: grid;
   width: 100%;
@@ -396,10 +396,10 @@
   text-align: left;
   background: transparent;
   color: var(--ink);
-  font-size: .875rem;
+  font-size: var(--fs-base);
   cursor: pointer;
 }
-.historyRow span { color: var(--muted); font-size: .79rem; }
+.historyRow span { color: var(--muted); font-size: var(--fs-sm); }
 .historyRow[aria-current="true"], .historyRow:hover:not(:disabled) { background: var(--soft); }
 .historyRow:disabled:not([aria-current="true"]) { color: var(--muted); }
 
@@ -426,16 +426,16 @@
   border-radius: inherit;
 }
 .accountOverview a + a { border-inline-start: 1px solid var(--line-strong); }
-.summaryLabel { font-size: .85rem; color: var(--muted); }
+.summaryLabel { font-size: var(--fs-base); color: var(--muted); }
 .accountOverview strong { font-size: clamp(1.05rem, 1.8vw, 1.45rem); line-height: 1.4; overflow-wrap: anywhere; }
-.summaryAction { margin-top: 4px; font-size: .85rem; color: var(--accent); }
+.summaryAction { margin-top: 4px; font-size: var(--fs-base); color: var(--accent); }
 .accountOverview a:hover .summaryAction, .residentServices a:hover span { text-decoration: underline; text-underline-offset: 4px; }
 .ledger, .residentServices { min-width: 0; }
 .ledger .request { border-width: 0 0 1px; border-radius: 0; margin: 0; padding: 14px 2px; }
 .ledger .feedback { padding-block: 12px; }
 .ledger .asideHeader { margin-bottom: 4px; }
 .residentServices { padding-top: 20px; border-top: 1px solid var(--line); }
-.residentServices h2 { margin: 0 0 14px; font-size: 1.05rem; }
+.residentServices h2 { margin: 0 0 14px; font-size: var(--fs-md); }
 .residentServices nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .residentServices a {
   display: flex;
@@ -451,7 +451,7 @@
   text-decoration: none;
 }
 .residentServices a:hover { background: var(--paper); border-color: var(--accent); }
-.residentServices a span { color: var(--accent); font-size: .8125rem; font-weight: 400; }
+.residentServices a span { color: var(--accent); font-size: var(--fs-base); font-weight: 400; }
 @media (max-width: 620px) {
   .overview { gap: 24px; }
   .accountOverview { grid-auto-flow: row; }
@@ -490,13 +490,13 @@
 @media (hover: hover) { .nextCard:hover::before { opacity: 1; } }
 .nextCard strong { font-size: clamp(1.25rem, 2.4vw, 1.7rem); line-height: 1.3; overflow-wrap: anywhere; }
 .nextCard > span { line-height: 1.5; opacity: .88; overflow-wrap: anywhere; }
-.nextCard > .nextLabel { color: var(--gold); font-size: .85rem; font-weight: 600; opacity: 1; }
+.nextCard > .nextLabel { color: var(--gold); font-size: var(--fs-base); font-weight: 600; opacity: 1; }
 .nextCard > .nextButton {
   justify-self: start; display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; padding: 0 18px;
   border-radius: 999px; background: var(--gold); color: var(--action); font-weight: 650; opacity: 1;
 }
 .accountOverview[data-secondary="true"] { background: var(--paper); }
-.accountOverview[data-secondary="true"] strong { font-size: 1rem; }
+.accountOverview[data-secondary="true"] strong { font-size: var(--fs-md); }
 
 /* Three-dot waiting feedback inspired by LeiBox Dot Working Indicator. */
 .agentWaiting {
@@ -505,7 +505,7 @@
   gap: 9px;
   margin-block: 10px;
   color: var(--muted);
-  font-size: .85rem;
+  font-size: var(--fs-base);
 }
 .workingDots {
   display: inline-flex;
@@ -534,7 +534,7 @@
   justify-content: space-between;
   gap: 8px;
 }
-.composerShortcut { color: var(--muted); font-size: .72rem; }
+.composerShortcut { color: var(--muted); font-size: var(--fs-sm); }
 .composerActions button { margin-inline-start: auto; }
 .composerActions .primary {
   position: relative;
@@ -620,7 +620,7 @@
   border-radius: var(--radius);
   background: var(--action);
   color: var(--gold);
-  font-size: .875rem;
+  font-size: var(--fs-base);
   font-weight: 650;
   text-decoration: none;
 }
@@ -645,8 +645,8 @@
   background: var(--action);
   color: var(--surface);
 }
-.residencyLabel { margin: 0 0 10px; color: var(--gold); font-size: .875rem; font-weight: 600; }
-.credentialBadge { padding: 6px 12px; border: 1px solid #92754e; border-radius: 999px; color: var(--gold); font-size: .8125rem; }
+.residencyLabel { margin: 0 0 10px; color: var(--gold); font-size: var(--fs-base); font-weight: 600; }
+.credentialBadge { padding: 6px 12px; border: 1px solid #92754e; border-radius: 999px; color: var(--gold); font-size: var(--fs-base); }
 .credentialBadge[data-issued="true"] { background: #e8efe8; color: var(--success); border-color: transparent; }
 .residencySteps {
   display: grid;
@@ -657,7 +657,7 @@
   list-style: none;
   border-bottom: 1px solid var(--line);
 }
-.residencySteps li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .875rem; }
+.residencySteps li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-base); }
 .residencySteps li span {
   display: grid;
   flex: none;
@@ -666,7 +666,7 @@
   height: 24px;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
-  font-size: .75rem;
+  font-size: var(--fs-sm);
 }
 .residencySteps li[aria-current="step"] { color: var(--ink); font-weight: 650; }
 .residencySteps li[aria-current="step"] span { background: var(--action); color: var(--gold); border-color: var(--action); }
@@ -690,17 +690,22 @@
   background: var(--paper);
 }
 .parkingForm button[aria-pressed] { position: relative; min-height: 64px; background: var(--surface); }
-.parkingForm button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--soft); }
 .parkingForm .zoneSelected { position: absolute; inset: 8px 8px auto auto; color: var(--accent); font-weight: 650; }
+/* Selected zone: dark ground + gold text, same as the journey bar's current step. */
+.parkingForm button[aria-pressed="true"] { border-color: var(--action); background: var(--action); color: var(--gold); }
+.parkingForm button[aria-pressed="true"] span, .parkingForm button[aria-pressed="true"] .zoneSelected { color: var(--gold); }
+/* The submit button sits right under the zone grid. */
+.parkingForm .zoneGridTight { margin-bottom: 8px; }
+.parkingForm .zoneSubmit { margin-top: 0; }
 .parkingHistory { min-width: 0; padding: 12px 0; }
-.parkingHistory h3 { margin: 0; font-size: 1.05rem; }
+.parkingHistory h3 { margin: 0; font-size: var(--fs-md); }
 .parkingHistory ul { margin: 0; padding: 0; list-style: none; }
 .parkingHistory li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .parkingHistory li button { flex: none; }
 .parkingRecord { display: grid; justify-items: start; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
-.parkingRecord strong { font-size: .875rem; }
-.parkingRecord time { color: var(--muted); font-size: .75rem; }
-.parkingState { padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--accent); font-size: .75rem; }
+.parkingRecord strong { font-size: var(--fs-base); }
+.parkingRecord time { color: var(--muted); font-size: var(--fs-sm); }
+.parkingState { padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--accent); font-size: var(--fs-sm); }
 .parkingState[data-complete="true"] { background: #e8efe8; color: var(--success); }
 
 @media (max-width: 1050px) {
@@ -714,41 +719,48 @@
 .welcomeIntro { margin: 0 0 16px; color: var(--muted); line-height: 1.65; }
 .startSteps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; padding: 0; list-style: none; }
 .startSteps li { display: flex; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
-.startSteps b { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--action); color: var(--gold); font-size: .8rem; }
-.startSteps span { display: grid; gap: 3px; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
-.startSteps strong { color: var(--ink); font-size: .9rem; }
+.startSteps b { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--action); color: var(--gold); font-size: var(--fs-sm); }
+.startSteps span { display: grid; gap: 3px; color: var(--muted); font-size: var(--fs-base); line-height: 1.5; }
+.startSteps strong { color: var(--ink); font-size: var(--fs-base); }
 .startStepsToggle { display: none; }
-.promptsTitle { margin: 0 0 4px; font-size: .95rem; font-weight: 600; }
-.charCount { margin: 6px 0 0; color: var(--muted); font-size: .75rem; }
+.promptsTitle { margin: 0 0 4px; font-size: var(--fs-md); font-weight: 600; }
+.charCount { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .charCount[data-over="true"] { color: var(--danger); font-weight: 600; }
 
 /* Room cards under Agent replies. */
 .roomCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
 .roomCard { display: grid; gap: 4px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .roomCardTitle { font-weight: 650; }
-.roomCardMeta { color: var(--muted); font-size: .8125rem; }
+.roomCardMeta { color: var(--muted); font-size: var(--fs-base); }
 .roomCard .secondary { justify-self: start; margin-top: 6px; }
 
 /* Confirmation card header: history entry + close (hides card only). */
-.detailActions { display: inline-flex; align-items: center; gap: 8px; }
-/* "历史" in the confirmation-card header: keep the hit area at least 44x44 on every viewport. */
-.detailActions .textAction { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
-.closeCard {
-  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
-  color: var(--muted); font-size: 1.4rem; line-height: 1; text-decoration: none;
+.detailActions { display: inline-flex; align-items: flex-start; gap: 8px; }
+/* 历史 / 关闭: matching 44px round icon buttons, each with a visible caption (works on touch, no tooltip wait). */
+.iconAction {
+  display: grid; justify-items: center; gap: 2px; padding: 0; border: 0; background: none;
+  color: var(--muted); font: inherit; text-decoration: none; cursor: pointer;
 }
-.closeCard:hover { background: var(--soft); color: var(--ink); }
+.iconCircle {
+  display: grid; place-items: center; width: 44px; height: 44px; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 50%;
+  transition: background-color var(--duration) var(--ease-out), border-color var(--duration) var(--ease-out);
+}
+.iconCircle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.iconAction small { font-size: var(--fs-sm); line-height: 1.2; }
+.iconAction:hover { color: var(--ink); }
+.iconAction:hover .iconCircle { background: var(--soft); border-color: var(--line-strong); }
 
 /* Seven-step journey progress. */
 .journey { margin: 16px 0 4px; }
-.journeySummary { margin: 0 0 8px; color: var(--muted); font-size: .8125rem; }
+.journeySummary { margin: 0 0 8px; color: var(--muted); font-size: var(--fs-base); }
 .journey ol { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .journeyStep {
   display: grid; gap: 2px; height: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line);
-  border-radius: 8px; color: var(--ink); font-size: .8125rem; font-weight: 600; text-decoration: none;
+  border-radius: 8px; color: var(--ink); font-size: var(--fs-base); font-weight: 600; text-decoration: none;
 }
-.journeyStep b { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-bottom: 2px; border-radius: 50%; background: var(--soft); font-size: .72rem; }
-.journeyStep small { color: var(--muted); font-size: .7rem; font-weight: 400; line-height: 1.35; }
+.journeyStep b { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-bottom: 2px; border-radius: 50%; background: var(--soft); font-size: var(--fs-sm); }
+.journeyStep small { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; line-height: 1.35; }
 .journey li[data-state="done"] .journeyStep b { background: var(--success); color: var(--surface); }
 .journey li[data-state="current"] .journeyStep { border-color: var(--accent); background: var(--paper); }
 .journey li[data-state="current"] .journeyStep b { background: var(--action); color: var(--gold); }
@@ -758,9 +770,9 @@ a.journeyStep:hover { border-color: var(--accent); }
 .journeyCrumb { margin: 10px 0 0; }
 .journeyCrumbToggle {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 44px; padding: 8px 2px;
-  border: 0; background: none; color: var(--ink); font: inherit; font-size: .875rem; font-weight: 600; text-align: left; cursor: pointer;
+  border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-base); font-weight: 600; text-align: left; cursor: pointer;
 }
-.journeyCrumbToggle small { color: var(--muted); font-size: .78rem; font-weight: 400; }
+.journeyCrumbToggle small { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 .journeyCrumbToggle span { color: var(--accent); transition: transform var(--duration) var(--ease-out); }
 .journeyCrumbToggle[aria-expanded="true"] span { transform: rotate(90deg); }
 .journeyCrumb ol { margin-top: 6px; }
@@ -782,9 +794,51 @@ a.journeyStep:hover { border-color: var(--accent); }
   /* Home welcome: fold the three steps into one tappable line. */
   .startStepsToggle {
     display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0 0 12px; padding: 0 2px;
-    border: 0; background: none; color: var(--accent); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer;
+    border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--fs-base); font-weight: 600; cursor: pointer;
   }
   .startStepsToggle span { display: inline-block; transition: transform var(--duration) var(--ease-out); }
   .startStepsToggle[aria-expanded="true"] span { transform: rotate(90deg); }
   .startSteps:not([data-open="true"]) { display: none; }
 }
+
+/* Home connection status: quiet dot when fine (explanation on hover/focus), loud banner when offline. */
+.connection[data-quiet="true"] { position: relative; min-width: 24px; min-height: 24px; }
+.connection[data-quiet="true"]::before { margin: 0; }
+.connection[data-quiet="true"]:hover { text-decoration: none; }
+.connection[data-quiet="true"]::after {
+  content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px); padding: 4px 8px;
+  border-radius: 6px; background: var(--action); color: var(--surface); font-size: var(--fs-sm); white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity var(--duration) var(--ease-out);
+}
+.connection[data-quiet="true"]:is(:hover, :focus-visible)::after { opacity: 1; }
+.offlineBanner {
+  display: block; width: 100%; min-height: 44px; margin-bottom: 8px; padding: 10px 12px;
+  border: 1px solid #f5c2c7; border-radius: var(--radius); background: #fdecec; color: var(--danger);
+  font-size: var(--fs-base); font-weight: 600; text-align: left; cursor: pointer;
+}
+.offlineBanner:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Residency card links before issuance: locked, with the same reason as the journey bar. */
+.serviceLinks .lockedLink { display: inline-grid; gap: 2px; color: var(--muted); font-weight: 600; cursor: not-allowed; }
+.lockedLink small { font-size: var(--fs-sm); font-weight: 400; }
+
+/* Loading placeholder with the real card's footprint, and the matching load-error banner. */
+.skeletonCard {
+  display: grid; align-content: start; gap: 14px; box-sizing: border-box; max-width: 430px; min-height: 360px;
+  margin: 0 auto; padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.skeletonCard[data-variant="residency"] {
+  max-width: none; min-height: 300px; padding: clamp(22px, 4vw, 52px);
+  border-color: var(--line-strong); border-radius: 16px; background: var(--paper);
+}
+.skeletonCard i { display: block; height: 14px; border-radius: 4px; background: var(--soft); }
+.skeletonCard i:nth-of-type(1) { width: 38%; }
+.skeletonCard i:nth-of-type(2) { width: 72%; height: 24px; }
+.skeletonCard i:nth-of-type(4) { width: 86%; }
+.skeletonCard i:nth-of-type(5) { width: 54%; }
+@media (prefers-reduced-motion: no-preference) {
+  .skeletonCard i { animation: skeleton-pulse 1.2s ease-in-out infinite alternate; }
+}
+@keyframes skeleton-pulse { to { opacity: .55; } }
+.loadFailed { box-sizing: border-box; max-width: 430px; margin-inline: auto; }
+.loadFailed[data-variant="residency"] { max-width: none; }

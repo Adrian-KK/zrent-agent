@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "../api/requests";
 import { PAYMENTS_DISABLED_DETAIL } from "../api/payments";
+import stage from "./StageTwo.module.css";
+import workspace from "./Workspace.module.css";
 
 export interface Notice {
   message: string;
@@ -36,6 +38,34 @@ export function NoticeDetail({ code }: { code?: string }) {
       <summary style={{ cursor: "pointer" }}>技术详情</summary>
       <code>{code}</code>
     </details>
+  );
+}
+
+// Grey placeholder with the footprint of the real card while it loads ("card" = 收入预检卡,
+// "residency" = 入住凭证卡). Screen readers get the plain label.
+export function LoadingCard({ label, variant = "card" }: { label: string; variant?: "card" | "residency" }) {
+  return (
+    <div className={workspace.skeletonCard} data-variant={variant} role="status" aria-busy="true">
+      <span className={workspace.srOnly}>{label}</span>
+      <i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" />
+    </div>
+  );
+}
+
+// Unified load-error banner: plain message first; the raw code / service address only under 技术详情.
+export function LoadFailed({ notice, detail, variant = "card" }: { notice: Notice; detail?: string; variant?: "card" | "residency" }) {
+  const technical = [notice.code, detail].filter(Boolean).join(" · ");
+  return (
+    <div className={`${stage.bannerError} ${workspace.loadFailed}`} data-variant={variant} role="alert">
+      <strong>加载失败</strong>
+      <span>{notice.message}</span>
+      {technical && (
+        <details style={{ marginTop: 4, fontSize: ".75rem" }}>
+          <summary style={{ cursor: "pointer" }}>技术详情</summary>
+          <code>{technical}</code>
+        </details>
+      )}
+    </div>
   );
 }
 
