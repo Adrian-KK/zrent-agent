@@ -279,6 +279,50 @@ def test_default_gym_calendar_returns_bookable_slots(env, end):
     assert env.fake.query["resourceIds"] == ["gym-pool-1"]
 
 
+@pytest.mark.parametrize("utc_suffix", ["Z", "+00:00"])
+def test_gym_query_accepts_equivalent_utc_instants(env, utc_suffix):
+    body = {"facilityIds": ["gym"], "timeMin": f"2026-12-09T12:00:00{utc_suffix}",
+            "timeMax": f"2026-12-09T13:00:00{utc_suffix}", "durationMinutes": 60}
+    response = query(env, body)
+    assert response.status_code == 200, response.text
+    slot, = response.json()["items"]
+    assert (slot["facilityId"], slot["resourceId"]) == ("gym", "gym-pool-1")
+    assert (slot["startAt"], slot["endAt"]) == (
+        "2026-12-09T07:00:00.000-05:00", "2026-12-09T08:00:00.000-05:00",
+    )
+    invalid = query(env, {**body, "timeMax": "2026-12-09T08:00:00"})
+    error(invalid, 422, "invalid_input")
+    assert "body.timeMax" in invalid.json()["error"]["message"]
+    assert "RFC3339" in invalid.json()["error"]["message"]
+    assert invalid.headers["Cache-Control"] == "no-store"
+
+
+def test_facility_and_creation_openapi_contract(env):
+    schema = env.client.get("/openapi.json").json()
+    for path in (
+        "/api/conversations/{conversation_id}/runs", "/api/requests", "/api/payments", "/api/review-drafts",
+        "/api/access/passkeys/options", "/api/access/passkeys", "/api/access/terminal-challenges",
+        "/api/bookings/{booking_id}/entry-options",
+    ):
+        responses = schema["paths"][path]["post"]["responses"]
+        assert {"200", "201"} <= responses.keys(), path
+    run_responses = schema["paths"]["/api/conversations/{conversation_id}/runs"]["post"]["responses"]
+    for status in ("200", "201"):
+        assert set(run_responses[status]["content"]) == {"application/json", "text/event-stream"}
+    assert set(run_responses["202"]["content"]) == {"application/json"}
+    components = schema["components"]["schemas"]
+    slot_query = components["FacilitySlotQuery"]["properties"]
+    assert "America/New_York" in slot_query["timeMin"]["description"]
+    assert "2026-12-09T12:00:00Z" in slot_query["timeMin"]["examples"]
+    assert ["gym"] in slot_query["facilityIds"]["examples"]
+    assert components["FacilityCatalogItem"]["properties"]["facilityId"]["examples"] == ["gym"]
+    assert components["FacilityResource"]["properties"]["resourceId"]["examples"] == ["gym-pool-1"]
+    offer = offers(env)[0]
+    created = draft(env, offer["slotOfferId"], "openapi-created")
+    replay = draft(env, offer["slotOfferId"], "openapi-created")
+    assert (created.status_code, replay.status_code) == (201, 200)
+
+
 def test_gym_distinguishes_no_slots_from_calendar_failure(env, caplog):
     body = {"facilityIds": ["gym"], "timeMin": "2026-12-09T07:00:00-05:00",
             "timeMax": "2026-12-09T08:00:00-05:00", "durationMinutes": 60}

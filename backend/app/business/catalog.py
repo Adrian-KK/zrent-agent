@@ -73,6 +73,18 @@ class RoomCatalog:
     def get_room(self, room_id: str) -> dict[str, Any] | None:
         return self.rooms_by_id.get(room_id)
 
+    def resolve_room_reference(self, reference: str) -> dict[str, Any] | None:
+        """Resolve an explicit catalog ID or a fully qualified building/unit reference."""
+        reference = reference.upper()
+        exact = self.get_room(reference)
+        if exact is not None:
+            return exact
+        matches = [
+            room for room in self.rooms_list
+            if room["unitNumber"] and reference == f'{room["buildingId"]}-{room["unitNumber"]}'
+        ]
+        return matches[0] if len(matches) == 1 else None
+
     def search_rooms(
         self,
         *,

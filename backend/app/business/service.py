@@ -47,6 +47,7 @@ from app.business.facility_capacity import (
     CapacityConflict, CapacityConsistencyError, claim_capacity_slot, ensure_facility_slot, release_capacity_slot,
 )
 from app.business.facility_contracts import (
+    facility_validation_message,
     BookingAction, BookingDetailResponse, BookingStatus, FACILITY_CONTRACT_VERSION,
     FacilityBlackoutChange, FacilityBlackoutCreate, FacilityBlackoutLift,
     FacilityCatalogQuery, FacilityCatalogResponse, FacilityResourceRuleChange, FacilityResourceRuleUpdate,
@@ -468,7 +469,7 @@ class ZRentService:
             return await self.facility_queries.query(caller.user_id, query)
         except SlotQueryError as exc:
             if exc.code == "invalid_input":
-                raise DomainError(422, exc.code, "Invalid facility slot query.") from None
+                raise DomainError(422, exc.code, str(exc)) from None
             if exc.code == "rate_limited":
                 raise DomainError(
                     429, exc.code, "Facility query limit reached.", retryable=True,
@@ -799,7 +800,9 @@ class ZRentService:
             try:
                 canonical_target = model.model_validate(target).model_dump(mode="json", exclude_none=True)
             except ValidationError as exc:
-                raise DomainError(422, "invalid_input", f"{action.value} 的 target 参数不符合契约。") from exc
+                message = (facility_validation_message(exc.errors(), prefix="target") if facility
+                           else f"{action.value} 的 target 参数不符合契约。")
+                raise DomainError(422, "invalid_input", message) from None
 
         if facility and (not operation_id.strip() or len(operation_id) > 128):
             raise DomainError(422, "invalid_input", "Invalid Idempotency-Key.")

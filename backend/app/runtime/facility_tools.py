@@ -10,7 +10,7 @@ from pydantic import Field, ValidationError
 from app.business.contracts import (
     FacilityBookingTarget, FacilityCancelTarget, FacilityRescheduleTarget, NextAction, RequestAction, StrictModel,
 )
-from app.business.facility_contracts import FacilityCatalogQuery, FacilitySlotQuery
+from app.business.facility_contracts import FacilityCatalogQuery, FacilitySlotQuery, facility_validation_message
 from app.business.service import (
     CallerContext, DomainError, ZRentService, _canonical_hash, _facility_draft_operation_id, _parse_iso, _utc_now,
 )
@@ -84,8 +84,10 @@ class FacilityTools:
         schema = READ_TOOLS[tool] if tool in READ_TOOLS else DRAFT_TOOLS[tool][1]
         try:
             args = schema.model_validate(call.arguments)
-        except ValidationError:
-            raise DomainError(422, "invalid_input", "Invalid facility tool arguments.") from None
+        except ValidationError as exc:
+            raise DomainError(
+                422, "invalid_input", facility_validation_message(exc.errors(), prefix="arguments"),
+            ) from None
         canonical = args.model_dump(mode="json")
         if tool == "find_facility_slots":
             canonical["facilityIds"].sort()

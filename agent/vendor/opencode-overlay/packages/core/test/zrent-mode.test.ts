@@ -139,6 +139,10 @@ describe("OpenCode 2.4.1 ZRENT_MODE=1 Integration (C1-C4)", () => {
       const selected = yield* agentSvc.select()
       expect(String(selected.id)).toBe("zrent")
       expect(selected.info?.mode).toBe("primary")
+      for (const link of ["/payment", "/b02", "/parking", "/reviews", "/status"]) {
+        expect(selected.info?.system).toContain(`](${link})`)
+      }
+      expect(selected.info?.system).toContain("7.22 CCD")
       expect(yield* agentSvc.get(Agent.ID.make("build"))).toBeUndefined()
       expect(yield* agentSvc.get(Agent.ID.make("explore"))).toBeUndefined()
 
@@ -226,6 +230,7 @@ describe("OpenCode 2.4.1 ZRENT_MODE=1 Integration (C1-C4)", () => {
         waitReason: "waiting_user",
         nextAction: "open_confirm_card",
         cardRef: { kind: "request", id: requestId },
+        data: { roomId: "B02" },
       }
       let draftReply: { status: number; body: object } = { status: 201, body: confirmation }
       const server = createServer((req, res) => {
@@ -309,6 +314,7 @@ describe("OpenCode 2.4.1 ZRENT_MODE=1 Integration (C1-C4)", () => {
           { status: 201, body: confirmation, shouldPause: true },
           { status: 200, body: confirmation, shouldPause: true },
           { status: 403, body: { ...confirmation, ok: false }, shouldPause: false },
+          { status: 201, body: { ...confirmation, data: { roomId: "C02-6A" } }, shouldPause: false },
           {
             status: 201,
             body: { ...confirmation, cardRef: { kind: "request", id: "req_other" } },

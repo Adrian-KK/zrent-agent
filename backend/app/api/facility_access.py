@@ -94,25 +94,25 @@ def _reply(status: int, data: dict) -> JSONResponse:
     return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-@router.post("/access/passkeys/options")
+@router.post("/access/passkeys/options", status_code=201, responses={200: {"description": "Existing result for the idempotency key"}})
 def access_passkey_options(request: Request, caller: Renter, access: Access, key: AccessKey, body: EmptyAccessBody):
     _check_input(request)
     return _reply(*access.passkey_options(caller, key))
 
 
-@router.post("/access/passkeys")
+@router.post("/access/passkeys", status_code=201, responses={200: {"description": "Existing result for the idempotency key"}})
 def access_passkey_register(request: Request, caller: Renter, access: Access, key: AccessKey, body: PasskeyRegisterBody):
     _check_input(request)
     return _reply(*access.register(caller, key, body))
 
 
-@router.post("/access/terminal-challenges")
+@router.post("/access/terminal-challenges", status_code=201, responses={200: {"description": "Existing result for the idempotency key"}})
 def access_terminal_challenge(request: Request, caller: Terminal, access: Access, key: AccessKey, body: EmptyAccessBody):
     _check_input(request)
     return _reply(*access.terminal_challenge(caller, key))
 
 
-@router.post("/bookings/{booking_id}/entry-options")
+@router.post("/bookings/{booking_id}/entry-options", status_code=201, responses={200: {"description": "Existing result for the idempotency key"}})
 def access_entry_options(request: Request, caller: Renter, access: Access, booking_id: AccessId,
                          key: AccessKey, body: EntryOptionsBody):
     _check_input(request)

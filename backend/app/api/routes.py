@@ -13,7 +13,7 @@ from app.api.deps import (
 )
 from app.business.contracts import (
     FACILITY_ACTIONS,
-    FacilityId,
+    ErrorEnvelope,
     FacilityReference,
     ClaimResidenceIssuanceBody,
     ConfirmOccupancyBody,
@@ -27,6 +27,7 @@ from app.business.contracts import (
     PresentationSubmitBody,
     PublicReviewList,
     RequestAction,
+    RequestEnvelope,
     ResidenceAssociation,
     ResidenceAssociationBody,
     ResidenceIssuanceClaim,
@@ -40,6 +41,7 @@ from app.business.contracts import (
     ZoneId,
 )
 from app.business.facility_contracts import (
+    FacilityCatalogId,
     BookingDetailResponse, FacilityBlackoutChange, FacilityBlackoutCreate, FacilityBlackoutLift,
     FacilityCatalogQuery, FacilityCatalogResponse, FacilityResourceRuleChange, FacilityResourceRuleUpdate,
     FacilitySlotQuery, FacilitySlotQueryResponse,
@@ -228,14 +230,19 @@ async def validate_facility_catalog_request(
     request: Request,
     _: CallerContext = Depends(require_facility_catalog),
 ) -> None:
-    if len(request.query_params.multi_items()) != len(request.query_params):
-        raise DomainError(422, "invalid_input", "设施目录的 type 和 date 参数各只能提供一次。")
+    for field in ("type", "date"):
+        if len(request.query_params.getlist(field)) > 1:
+            raise DomainError(422, "invalid_input", f"query.{field}: supply this field only once")
     async for chunk in request.stream():
         if chunk:
-            raise DomainError(422, "invalid_input", "设施目录请求不接受请求体。")
+            raise DomainError(422, "invalid_input", "body: the facility catalog accepts query parameters only")
 
 
-@router.get("/facilities", dependencies=[Depends(validate_facility_catalog_request)])
+FACILITY_VALIDATION_RESPONSE = {422: {"model": ErrorEnvelope, "description": "Invalid facility field"}}
+
+
+@router.get("/facilities", dependencies=[Depends(validate_facility_catalog_request)],
+            responses=FACILITY_VALIDATION_RESPONSE)
 def list_facilities(
     query: Annotated[FacilityCatalogQuery, Query()],
     svc: ZRentService = Depends(get_service),
@@ -243,7 +250,7 @@ def list_facilities(
     return svc.list_facilities(query)
 
 
-@router.post("/facility-slot-queries")
+@router.post("/facility-slot-queries", responses=FACILITY_VALIDATION_RESPONSE)
 async def query_facility_slots(
     body: FacilitySlotQuery,
     request: Request,
@@ -252,22 +259,23 @@ async def query_facility_slots(
     svc: ZRentService = Depends(get_service),
 ) -> FacilitySlotQueryResponse:
     if request.query_params:
-        raise DomainError(422, "invalid_input", "Facility slot queries only accept a JSON body.")
+        raise DomainError(422, "invalid_input", "query: facility slot queries accept a JSON body only")
     response.headers["Cache-Control"] = "no-store"
     return await svc.query_facility_slots(caller, body)
 
 
 def validate_facility_property_request(request: Request) -> None:
     if request.query_params:
-        raise DomainError(422, "invalid_input", "Facility rule operations only accept a JSON body.")
+        raise DomainError(422, "invalid_input", "query: facility rule operations accept a JSON body only")
 
 
 FacilityOperationKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 
 
-@router.post("/property/facilities/{facility_id}/blackouts", dependencies=[Depends(validate_facility_property_request)])
+@router.post("/property/facilities/{facility_id}/blackouts", dependencies=[Depends(validate_facility_property_request)],
+             responses=FACILITY_VALIDATION_RESPONSE)
 def create_facility_blackout(
-    facility_id: FacilityId,
+    facility_id: FacilityCatalogId,
     body: FacilityBlackoutCreate,
     operation_id: FacilityOperationKey,
     caller: PropertyCaller = Depends(resolve_property_caller),
@@ -279,9 +287,10 @@ def create_facility_blackout(
 @router.post(
     "/property/facilities/{facility_id}/blackouts/{blackout_id}/lift",
     dependencies=[Depends(validate_facility_property_request)],
+    responses=FACILITY_VALIDATION_RESPONSE,
 )
 def lift_facility_blackout(
-    facility_id: FacilityId,
+    facility_id: FacilityCatalogId,
     blackout_id: FacilityReference,
     body: FacilityBlackoutLift,
     operation_id: FacilityOperationKey,
@@ -291,9 +300,10 @@ def lift_facility_blackout(
     return svc.change_facility_rule(caller, facility_id.value, operation_id, body, blackout_id=blackout_id)
 
 
-@router.post("/property/facilities/{facility_id}/rules", dependencies=[Depends(validate_facility_property_request)])
+@router.post("/property/facilities/{facility_id}/rules", dependencies=[Depends(validate_facility_property_request)],
+             responses=FACILITY_VALIDATION_RESPONSE)
 def update_facility_resource_rule(
-    facility_id: FacilityId,
+    facility_id: FacilityCatalogId,
     body: FacilityResourceRuleUpdate,
     operation_id: FacilityOperationKey,
     caller: PropertyCaller = Depends(resolve_property_caller),
@@ -350,7 +360,23 @@ async def create_conversation(
     )
 
 
-@router.post("/conversations/{conversation_id}/runs")
+RUN_RESULT_CONTENT = {
+    "application/json": {"schema": {"type": "object"}},
+    "text/event-stream": {"schema": {"type": "string"}},
+}
+
+
+@router.post(
+    "/conversations/{conversation_id}/runs",
+    status_code=201,
+    responses={
+        200: {"description": "Completed run replay", "content": RUN_RESULT_CONTENT},
+        201: {"description": "Run created", "content": RUN_RESULT_CONTENT},
+        202: {"description": "Run is already in progress",
+              "content": {"application/json": RUN_RESULT_CONTENT["application/json"]}},
+        422: {"model": ErrorEnvelope, "description": "Invalid request field"},
+    },
+)
 async def create_run(
     conversation_id: str,
     body: CreateRunBody,
@@ -409,7 +435,14 @@ async def cancel_run(
     return svc.cancel_run(caller=caller, conversation_id=conversation_id, run_id=run_id)
 
 
-@router.post("/requests")
+@router.post(
+    "/requests", status_code=201,
+    responses={
+        200: {"model": RequestEnvelope, "description": "Existing request"},
+        201: {"model": RequestEnvelope, "description": "Request created"},
+        422: {"model": ErrorEnvelope, "description": "Invalid request field"},
+    },
+)
 def create_request(
     body: CreateRequestBody,
     response: Response,
@@ -491,7 +524,7 @@ def cancel_payment(
     return payments.cancel(caller, payment_id)
 
 
-@router.post("/review-drafts", status_code=201)
+@router.post("/review-drafts", status_code=201, responses={200: {"description": "Existing or updated review draft"}})
 def create_review_draft(
     body: ReviewDraftCreateBody,
     response: Response,

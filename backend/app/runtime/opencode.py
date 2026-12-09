@@ -70,6 +70,17 @@ class OpenCodeClient:
         if not isinstance(item, dict) or item.get("id") != message_id:
             raise OpenCodeError("OpenCode 未确认收到本轮消息。")
 
+    async def remember_income_draft(self, session_id: str, message_id: str, room_id: str, request_id: str) -> None:
+        await self._request(
+            "POST", f"/api/session/{quote(session_id, safe='')}/synthetic", timeout=1,
+            json={
+                "id": message_id,
+                "text": f"本轮已按用户要求为房源 {room_id} 创建收入预检申请 {request_id}。"
+                        "回答后续进度时通过 get_request_status 获取当前状态。",
+                "resume": False,
+            },
+        )
+
     async def wait_for_reply(self, session_id: str, message_id: str, timeout: int) -> Reply:
         segment = quote(session_id, safe="")
         await self._request("POST", f"/api/experimental/session/{segment}/wait", timeout=timeout)

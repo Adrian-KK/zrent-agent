@@ -66,7 +66,7 @@ export function buildS1Tools(): readonly ZRentToolDefinition[] {
     timeoutMs: 5000,
     codemode: false,
     description:
-      "用户需要按条件查找或比较试点社区房源时使用，返回公开房源列表、月租、公开收入门槛与分页游标。户型使用 layout 7 选 1 枚举；未提供的筛选条件留空即可，精确收入试算由浏览器完成。",
+      "用户需要按条件查找或比较试点社区房源时使用，返回公开房源列表、月租、公开收入门槛与分页游标。逐套展示返回的完整 roomId，不要只展示 unitNumber。户型使用 layout 7 选 1 枚举；未提供的筛选条件留空即可，精确收入试算由浏览器完成。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -167,7 +167,7 @@ export function buildS1Tools(): readonly ZRentToolDefinition[] {
     timeoutMs: 5000,
     codemode: false,
     description:
-      "根据唯一房源编号查询单套房源的完整公开信息，包括户型、面积、楼层、朝向、月租、公开收入门槛及规则版本。roomId 必须来自正式房源目录。",
+      "根据唯一房源编号查询单套房源的完整公开信息，包括户型、面积、楼层、朝向、月租、公开收入门槛及规则版本。roomId 必须来自正式房源目录，回复中逐字展示，例如 C02-6A 或 B02。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -205,7 +205,7 @@ export function buildS1Tools(): readonly ZRentToolDefinition[] {
     timeoutMs: 5000,
     codemode: false,
     description:
-      "当用户明确要求为某套已选定房源申请收入预检时使用。创建待确认草稿并冻结官方收入门槛，返回确认卡后立即结束本轮等待用户在页面确认与钱包出证。",
+      "当用户明确要求为某套已选定房源申请收入预检时使用。使用本轮目标在目录中的原始 roomId，不能用前一轮房源或简称。创建待确认草稿并冻结官方收入门槛，返回确认卡后立即结束本轮等待用户在页面确认与钱包出证。",
     inputSchema: {
       type: "object",
       additionalProperties: false,

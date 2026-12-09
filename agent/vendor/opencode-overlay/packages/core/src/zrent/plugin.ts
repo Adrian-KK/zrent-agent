@@ -63,17 +63,6 @@ const SENSITIVE_OUTPUT_KEYS = new Set([
   "authorization",
 ])
 
-const ZRENT_SYSTEM_PROMPT = `你是 ZRent 河畔社区（zrent-harbor）的租住隐私验证助手。
-
-核心职责：
-1. 帮助租客浏览和筛选试点社区公开房源、解释公开收入门槛、创建收入预检草稿并跟进申请状态。
-2. 遇到具体业务流程时，优先遵循已挂载或按需加载的业务 Skill 操作规范。
-
-三条常驻硬红线（任何情况下不得违反）：
-1. 【隐私零泄露】绝不向租客索要精确月薪、年薪、银行流水、钱包私钥或原始 ZK Proof；精确收入试算只在浏览器本地完成。
-2. 【绝不编造结论】绝不凭口头对话宣布“符合/不符合收入门槛”或“核验通过”，绝不把 user_cancelled / expired / service_error 误报为“收入不足”，一切以 FastAPI 后端状态为准。
-3. 【确认卡即暂停】调用 create_income_check_draft 返回确认卡（waitReason = waiting_user）后立即结束本轮并引导用户在认证页面确认和钱包出证，严禁把聊天文字当 Consent，严禁循环轮询钱包状态。`
-
 function loadSkillText(filename: string): string {
   return readFileSync(path.join(ZRENT_SKILLS_DIR, filename), "utf-8").trim()
 }
@@ -153,7 +142,7 @@ export const AgentPlugin = define({
         item.name = Agent.Name.make("ZRent")
         item.description = "ZRent privacy-preserving rental verification assistant (S1)."
         item.mode = "primary"
-        item.system = ZRENT_SYSTEM_PROMPT
+        item.system = loadSkillText("system-prompt.txt")
         if (facilitiesEnabled()) {
           item.steps = 4
           item.system += "\n只有用户明确选择候选并要求准备预约时，才调用 create_facility_booking_request。收到确认卡或 check_operation 后结束本轮。"
@@ -432,6 +421,7 @@ const decodeIncomeConfirmation = Schema.decodeUnknownOption(
     waitReason: Schema.Literal("waiting_user"),
     nextAction: Schema.Literal("open_confirm_card"),
     cardRef: Schema.Struct({ kind: Schema.Literal("request"), id: Schema.NonEmptyString }),
+    data: Schema.Struct({ roomId: Schema.NonEmptyString }),
   }),
 )
 
@@ -443,7 +433,7 @@ export const ToolsPlugin = define({
       editor.add({
         name: "search_rooms",
         description:
-          "按条件查找或比较试点社区公开房源。户型使用 layout 7 选 1 枚举（studio/1br/2br/3br/flat/penthouse/villa）；不做收入资格结论。",
+          "按条件查找或比较试点社区公开房源。逐套展示返回的完整 roomId，不要只展示 unitNumber。户型使用 layout 7 选 1 枚举（studio/1br/2br/3br/flat/penthouse/villa）；不做收入资格结论。",
         input: SearchRoomsInput,
         options: { codemode: false },
         execute: (input, context) =>
@@ -473,7 +463,7 @@ export const ToolsPlugin = define({
 
       editor.add({
         name: "get_room",
-        description: "按唯一房源编号查询房源详情、月租与公开收入门槛。roomId 必须来自正式房源目录。",
+        description: "按唯一房源编号查询房源详情、月租与公开收入门槛。roomId 必须来自正式房源目录，回复中逐字展示，例如 C02-6A 或 B02。",
         input: RoomIdInput,
         options: { codemode: false },
         execute: (input, context) =>
@@ -494,22 +484,30 @@ export const ToolsPlugin = define({
       editor.add({
         name: "create_income_check_draft",
         description:
-          "为已选定房源创建收入预检草稿并冻结官方门槛，返回确认卡（waitReason=waiting_user）后立即结束本轮等待用户在页面确认和钱包出证。",
+          "为本轮用户已明确选定的房源创建收入预检草稿，传目录的原始 roomId，不能用前一轮房源或简称；冻结官方门槛，返回确认卡（waitReason=waiting_user）后立即结束本轮等待用户在页面确认和钱包出证。",
         input: RoomIdInput,
         options: { codemode: false },
         execute: (input, context) =>
           Effect.tryPromise({
             try: async () => {
-              const opKey = `op_${String(context.sessionID)}_${input.roomId}`
+              const roomId = input.roomId.trim()
+              const turnId = context.runMessageID ?? String(context.messageID)
+              const opKey = `op_${String(context.sessionID)}_${turnId}_${roomId}`
               const resp = await callBackendJson({
                 method: "POST",
                 path: "/api/requests",
                 sessionID: String(context.sessionID),
                 idempotencyKey: opKey,
-                body: { action: "income_precheck", target: { roomId: input.roomId } },
+                body: { action: "income_precheck", target: { roomId } },
               })
               const clean = redactObject(resp.body)
               const confirmation = decodeIncomeConfirmation(clean)
+              if (Option.isSome(confirmation) && confirmation.value.data.roomId !== roomId) {
+                return {
+                  content: JSON.stringify({ ok: false, error: { code: "unexpected_room" } }),
+                  metadata: { status: resp.status },
+                }
+              }
               const pause =
                 (resp.status === 200 || resp.status === 201) &&
                 Option.isSome(confirmation) &&

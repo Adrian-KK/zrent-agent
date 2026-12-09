@@ -16,6 +16,7 @@ from app.api.facility_access import router as access_router
 from app.api.routes import router as api_router
 from app.business.catalog import RoomCatalog
 from app.business.contracts import FACILITY_ACTIONS, ErrorDetail, ErrorEnvelope, NextAction
+from app.business.facility_contracts import facility_validation_message
 from app.business.facility_access import FacilityAccess, audit_access
 from app.business.facility_calendar import CalendarAvailability
 from app.business.facility_time import utc_text
@@ -164,22 +165,13 @@ def create_app(
             error = (DomainError(422, "invalid_input", "Invalid facility access request.") if access.enabled
                      else DomainError(422, "unsupported_action", "Facility entry is disabled."))
             return await handle_domain_error(_request, error)
-        if route == "list_facilities":
-            return await handle_domain_error(
-                _request, DomainError(422, "invalid_input", "请检查设施目录的 type 和 date 参数。")
-            )
-        if route in {"query_facility_slots", "invoke_facility_tool"}:
-            return await handle_domain_error(
-                _request, DomainError(422, "invalid_input", "Invalid facility slot query.")
-            )
-        if route in {"create_facility_blackout", "lift_facility_blackout", "update_facility_resource_rule"}:
-            return await handle_domain_error(
-                _request, DomainError(422, "invalid_input", "Invalid facility rule operation.")
-            )
         action = exc.body.get("action") if isinstance(exc.body, dict) else None
-        if route == "create_request" and isinstance(action, str) and action in FACILITY_ACTIONS:
+        if route in {
+            "list_facilities", "query_facility_slots", "invoke_facility_tool",
+            "create_facility_blackout", "lift_facility_blackout", "update_facility_resource_rule",
+        } or (route == "create_request" and isinstance(action, str) and action in FACILITY_ACTIONS):
             return await handle_domain_error(
-                _request, DomainError(422, "invalid_input", "Invalid facility booking request.")
+                _request, DomainError(422, "invalid_input", facility_validation_message(exc.errors()))
             )
         # Never echo raw sensitive values back in error responses
         bad_fields = [

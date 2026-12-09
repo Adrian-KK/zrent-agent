@@ -28,8 +28,8 @@ MAX_OFFERS = 50
 
 
 class SlotQueryError(Exception):
-    def __init__(self, code: str, retry_after: int | None = None) -> None:
-        super().__init__(code)
+    def __init__(self, code: str, retry_after: int | None = None, *, message: str | None = None) -> None:
+        super().__init__(message or code)
         self.code = code
         self.retry_after = retry_after
 
@@ -77,9 +77,9 @@ def read_query_plan(
         ORDER BY f.facility_id, res.resource_id
     """, (json.dumps(query.facilityIds),)).fetchall()
     if {row["facility_id"] for row in rows} != set(query.facilityIds):
-        raise SlotQueryError("invalid_input")
+        raise SlotQueryError("invalid_input", message="facilityIds: select IDs from the facility catalog")
     if query.durationMinutes == 120 and not any(120 in json.loads(row["allowed_durations_json"]) for row in rows):
-        raise SlotQueryError("invalid_input")
+        raise SlotQueryError("invalid_input", message="durationMinutes: unsupported by the selected facilities")
 
     active = {row["resource_id"]: row for row in rows if row["facility_enabled"] and row["enabled"]}
     member_rows = conn.execute("""
@@ -111,7 +111,7 @@ def read_query_plan(
             tuple(json.loads(row["allowed_durations_json"])),
         ))
     if len(atomic_ids) > 16:
-        raise SlotQueryError("invalid_input")
+        raise SlotQueryError("invalid_input", message="facilityIds: select facilities with at most 16 resources")
     bindings = tuple(
         CalendarBinding(
             active[resource]["facility_id"], resource,
@@ -136,7 +136,7 @@ class FacilitySlotQueries:
         now = self.clock()
         self.limiter.check(user_id, now)
         if query.timeMax <= now:
-            raise SlotQueryError("invalid_input")
+            raise SlotQueryError("invalid_input", message="timeMax: must be in the future")
         query_id = "fq_" + uuid.uuid4().hex
         deadline = time.monotonic() + QUERY_TIMEOUT
         try:

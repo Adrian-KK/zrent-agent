@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 import httpx
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -16,6 +17,76 @@ from app.trust.badge import AgentBadgeGate
 
 async def _submit(client: httpx.AsyncClient, path: str, message_id: str, text: str, *, stream=False):
     return await client.post(path, json={"clientMessageId": message_id, "text": text, "stream": stream})
+
+
+@pytest.mark.parametrize("instruction", [
+    "给 C02-6A 做收入预检",
+    "起 C02-6A 预检",
+    "帮我发起收入预检：C02-6A",
+    "Please start an income precheck for C02-6A",
+    "给 c02-6a 发起收入预检吧",
+])
+def test_b02_lookup_then_explicit_c02_draft(tmp_path: Path, instruction: str) -> None:
+    async def scenario() -> None:
+        messages = []
+        remembered = []
+
+        async def native(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/api/session":
+                return httpx.Response(200, json={"data": {"id": json.loads(request.content)["id"]}})
+            if request.url.path.endswith("/synthetic"):
+                remembered.append(json.loads(request.content))
+                return httpx.Response(200, json={"data": {"id": remembered[-1]["id"]}})
+            if request.url.path.endswith("/prompt"):
+                prompt = json.loads(request.content)
+                assert prompt["text"] == "查一下 B02"
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as tool:
+                    response = await tool.get("/api/rooms/B02")
+                    room = response.json()["room"]
+                    assert (room["roomId"], room["unitNumber"], room["monthlyRent"]) == ("B02", "6A", 6900)
+                messages.extend([
+                    {"type": "assistant", "agent": "zrent", "content": [
+                        {"type": "text", "text": "房源 B02，月租 $6,900。"},
+                    ]},
+                    {"type": "user", "id": prompt["id"]},
+                ])
+                return httpx.Response(200, json={"data": {"id": prompt["id"]}})
+            if request.url.path.endswith("/wait"):
+                return httpx.Response(204)
+            assert request.url.path.endswith("/message")
+            return httpx.Response(200, json={"data": messages})
+
+        app = create_app(
+            settings=Settings(zrent_db_path=str(tmp_path / "switch.db")),
+            badge_gate=AgentBadgeGate(),
+            opencode=OpenCodeClient("http://native", transport=httpx.MockTransport(native)),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://test", headers={"X-ZRent-User-Id": "alice"},
+        ) as client:
+            conversation = (await client.post("/api/conversations", json={})).json()
+            path = f"/api/conversations/{conversation['conversationId']}/runs"
+            lookup = await _submit(client, path, "turn1", "查一下 B02")
+            assert lookup.json()["result"]["text"] == "房源 B02，月租 $6,900。"
+            draft = await _submit(client, path, "turn2", instruction)
+            assert draft.status_code == 201
+            assert draft.json()["waitReason"] == "waiting_user"
+            card, = draft.json()["result"]["cards"]
+            assert card["roomId"] == "C02-6A"
+            request = (await client.get(card["verificationUrl"].replace("/verify/", "/api/requests/"))).json()
+            assert request["requestId"] == card["cardRef"]["id"]
+            assert request["data"]["roomId"] == "C02-6A"
+            assert request["data"]["monthlyRent"] == 7220
+            assert request["data"]["minimumMonthlyIncome"] == 21660
+            event, = remembered
+            assert event["resume"] is False
+            assert f"C02-6A 创建收入预检申请 {request['requestId']}" in event["text"]
+            replay = await _submit(client, path, "turn2", instruction)
+            assert replay.json() == draft.json()
+            with app.state.zrent_service.db.read() as conn:
+                assert conn.execute("SELECT count(*) FROM requests").fetchone()[0] == 1
+
+    asyncio.run(scenario())
 
 
 def test_b02_own_card_can_be_recovered_and_followed_up(tmp_path: Path) -> None:
@@ -89,7 +160,7 @@ def test_b02_own_card_can_be_recovered_and_followed_up(tmp_path: Path) -> None:
             conversation = await client.post("/api/conversations", json={})
             assert conversation.status_code == 201
             path = f"/api/conversations/{conversation.json()['conversationId']}/runs"
-            first = await _submit(client, path, "turn1", "给 B02 做收入预检")
+            first = await _submit(client, path, "turn1", "就是刚才那套，帮我做收入预检")
             assert first.status_code == 201
             run = first.json()
             assert run["status"] == "waiting"
@@ -97,7 +168,7 @@ def test_b02_own_card_can_be_recovered_and_followed_up(tmp_path: Path) -> None:
             assert run["result"]["cards"][0]["cardRef"] == {"kind": "request", "id": request_id}
             assert "private reasoning" not in first.text
 
-            replay = await _submit(client, path, "turn1", "给 B02 做收入预检", stream=True)
+            replay = await _submit(client, path, "turn1", "就是刚才那套，帮我做收入预检", stream=True)
             assert "event: card.updated" in replay.text and "event: run.completed" in replay.text
             assert "event: run.started" not in replay.text
             assert len(calls) == 1
@@ -124,7 +195,7 @@ def test_b02_own_card_can_be_recovered_and_followed_up(tmp_path: Path) -> None:
             assert newer.json()["items"][0]["runId"] != run["runId"]
             earlier = await client.get(path, params={"before": newer.json()["nextBefore"], "limit": 1})
             assert [item["runId"] for item in earlier.json()["items"]] == [run["runId"]]
-            assert "text_hash" not in earlier.text and "给 B02 做收入预检" not in earlier.text
+            assert "text_hash" not in earlier.text and "就是刚才那套，帮我做收入预检" not in earlier.text
             other_user = {"X-ZRent-User-Id": "bob"}
             assert (await client.get("/api/conversations", headers=other_user)).json()["items"] == []
             assert (await client.get(path, headers=other_user)).status_code == 404
@@ -162,9 +233,9 @@ def test_cancelling_an_active_run_interrupts_native_session_once(tmp_path: Path)
         ) as client:
             conversation = (await client.post("/api/conversations", json={})).json()
             path = f"/api/conversations/{conversation['conversationId']}/runs"
-            first = asyncio.create_task(_submit(client, path, "turn1", "给 B02 做预检"))
+            first = asyncio.create_task(_submit(client, path, "turn1", "帮我做刚才那套的预检"))
             await asyncio.wait_for(waiting.wait(), timeout=3)
-            duplicate = await _submit(client, path, "turn1", "给 B02 做预检")
+            duplicate = await _submit(client, path, "turn1", "帮我做刚才那套的预检")
             assert duplicate.status_code == 202 and sends == 1
             conflict = await _submit(client, path, "turn2", "给 C03 做预检")
             assert conflict.status_code == 409
@@ -200,12 +271,12 @@ def test_timed_out_run_releases_slot_and_does_not_resubmit_on_reload(tmp_path: P
         ) as client:
             conversation = (await client.post("/api/conversations", json={})).json()
             path = f"/api/conversations/{conversation['conversationId']}/runs"
-            first = await _submit(client, path, "turn1", "给 B02 做预检")
+            first = await _submit(client, path, "turn1", "帮我做刚才那套的预检")
             run = first.json()
             assert run["status"] == "failed" and run["errorCode"] == "runtime_timeout"
             assert calls[-1].endswith("/interrupt")
             snapshot = list(calls)
-            assert (await _submit(client, path, "turn1", "给 B02 做预检")).json() == run
+            assert (await _submit(client, path, "turn1", "帮我做刚才那套的预检")).json() == run
             assert calls == snapshot
             second = await _submit(client, path, "turn2", "再查房源")
             assert second.status_code == 201

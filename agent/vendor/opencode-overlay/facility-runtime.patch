@@ -1,7 +1,7 @@
 diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/session/model-request.ts
 --- a/packages/core/src/session/model-request.ts
 +++ b/packages/core/src/session/model-request.ts
-@@ -268,11 +268,16 @@
+@@ -268,11 +268,17 @@
      const hooks = yield* PluginHooks.Service
      const transport = yield* SessionModelTransport.Service
      const app = yield* App.Service
@@ -11,25 +11,26 @@ diff --git a/packages/core/src/session/model-request.ts b/packages/core/src/sess
      >(kind: SessionRequestKind, input: Input, shape: (draft: SessionRequest, tools: Definitions) => Effect.Effect<S>) {
        const session = input.session
        const model = input.model
-+      const facilityRun = input.agent === "zrent" && process.env.ZRENT_MODE === "1" &&
-+        process.env.ZRENT_ENABLE_FACILITIES === "true"
-+      const runMessageID = facilityRun ? input.messages.findLast((message) => message.role === "user")?.id : undefined
++      const zrentRun = input.agent === "zrent" && process.env.ZRENT_MODE === "1"
++      const facilityRun = zrentRun && process.env.ZRENT_ENABLE_FACILITIES === "true"
++      const runMessageID = zrentRun ? input.messages.findLast((message) => message.role === "user")?.id : undefined
++      const budgetedRun = facilityRun && runMessageID
 +      let draftAccepted = false
        const scope = { sessionID: session.id, agent: input.agent, model: model.ref, kind }
        const tools = input.tools ?? {
          definitions: [],
-@@ -437,7 +442,33 @@
+@@ -437,7 +443,33 @@
          // including declines a tool rethrew and its wrapper attached to a Tool.Error, as Promise
          // plugin tools do.
          executeTool: (call: Parameters<Prepared["executeTool"]>[0]) =>
 -          tools.execute({ ...call, definitions: hooked }).pipe(
 +          Effect.suspend(() => {
-+            if (runMessageID) {
++            if (budgetedRun) {
 +              const now = Date.now()
 +              for (const [key, budget] of toolBudgets) {
 +                if (budget.expires + 30_000 <= now) toolBudgets.delete(key)
 +              }
-+              const key = session.id + ":" + runMessageID
++              const key = session.id + ":" + budgetedRun
 +              const budget = toolBudgets.get(key) ?? { expires: now + 30_000, calls: 0, activeReads: 0 }
 +              toolBudgets.set(key, budget)
 +              if (++budget.calls > 6 || budget.expires <= now)

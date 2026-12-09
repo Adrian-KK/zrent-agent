@@ -377,7 +377,7 @@ class TimeBoundary(StrictModel):
 
 @pytest.mark.parametrize("value", [
     "2027-03-14T02:00:00-05:00", "2027-03-14T02:00:00-04:00", "2027-03-14T01:00:00-04:00",
-    "2027-11-07T01:00:00", "2027-11-07T05:00:00Z", "2027-11-07T01:00:00-04:60",
+    "2027-11-07T01:00:00", "2027-11-07T01:00:00-04:60",
 ])
 def test_invalid_timestamps_map_to_422_at_a_typed_http_boundary(client, value):
     # D1 only exposes a date query. Exercise the shared timestamp type on an in-process probe.

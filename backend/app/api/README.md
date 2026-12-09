@@ -125,10 +125,14 @@
 
 预约本身走标准的申请 → 同意 → 证明 → 业务 → 收据流程，与停车/评价一致：Agent 用 `create_facility_booking_request` 工具创建预约申请（带上查到的 `slotOfferId`），租客确认 Consent 后用钱包出示居住证明，后端核验通过后写入预约。预约申请需要当前有效租约、物业确认入住，以及已确认签发的测试网 `Residence`。报价过期（120 秒）或时段被占时，创建预约返回 `410 slot_offer_expired` 或 `409 slot_conflict`，需重新查询时段。
 
+在 `GET /api/facilities` 目录中，`facilityId: "gym"` 表示健身房，`resourceId: "gym-pool-1"` 表示具体可预订资源。查时段用 `facilityIds: ["gym"]`，报价中的 `resourceId` 用于识别资源，创建预约草稿使用 `slotOfferId`。
+
 查时段示例：
 
 ```json
-{"facilityIds":["soccer"],"timeMin":"2026-12-05T09:00:00-05:00","timeMax":"2026-12-05T21:00:00-05:00","durationMinutes":60}
+{"facilityIds":["gym"],"timeMin":"2026-12-09T12:00:00Z","timeMax":"2026-12-09T13:00:00Z","durationMinutes":60}
 ```
+
+时间字段接受带 `Z` 或 `+00:00` 的 RFC3339 UTC 时间，也接受带正确偏移的纽约本地时间。示例中的 UTC 区间等同于纽约 `2026-12-09T07:00:00-05:00` 到 `2026-12-09T08:00:00-05:00`。夏令时使用当日纽约偏移，查询结果仍以纽约时间返回。缺少时区或偏移与纽约时间不符时返回 `422 invalid_input`，`error.message` 指明字段（例如 `body.timeMin`）和所需格式。
 
 足球场已配置真实 Google 日历（`ZRent Soccer Field`，默认写在 `ZRENT_FACILITY_CALENDAR_MAP` 里）。日历不可用（包括没有配置日历映射的设施）时，返回 `partial` + `warningCode: availability_unknown`，不要把未知当作空闲。

@@ -11,9 +11,9 @@ description: 当租客明确要求为选定房源申请收入预检、准备预�
 - `get_request_status`
 
 ## 执行步骤
-1. 确认唯一目标 `roomId`：
+1. 确认本轮唯一目标 `roomId`，本轮明确的完整 ID 优先于上轮房源：
    - 若租客只说“帮我做预检”但未指定房源，先请租客确认目标房源（或先回 `room_search` 选房）。
-   - 若尚未核对房源详情，先调 `get_room` 获取正式名称、月租和公开收入门槛。
+   - 若尚未核对本轮房源，先调 `get_room`，使用结果中的原始 `roomId`（B02 楼 6A 是 `B02`），同时获取月租和公开收入门槛。
 2. 明确告知该房源的公开收入门槛，调用 `create_income_check_draft(roomId)` 生成待确认草稿与确认卡。
 3. **强制暂停**：拿到 `waitReason = waiting_user` 后，清楚说明“请在原确认卡核对房源与门槛，点击确认并在 Concordium 钱包完成零知识证明”，随后**立即结束本轮**。
 4. 恢复/跟进结果时，调用 `get_request_status(requestId)` 读取后端真实状态：

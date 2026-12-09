@@ -11,9 +11,13 @@ with files("tzdata").joinpath("zoneinfo", "America", "New_York").open("rb") as z
     NEW_YORK = ZoneInfo.from_file(zone_file, key=TIMEZONE_NAME)
 
 HOUR = timedelta(hours=1)
-LOCAL_DATETIME = re.compile(
+FACILITY_TIMESTAMP_FORMAT = (
+    "Use an RFC3339 timestamp in UTC (Z or +00:00), or the America/New_York local time "
+    "with its matching numeric offset (-05:00 in winter or -04:00 in summer)."
+)
+FACILITY_DATETIME = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]+)?[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]"
+    r"(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
 )
 
 
@@ -24,18 +28,18 @@ def _as_utc(instant: datetime) -> datetime:
 
 
 def parse_facility_time(value: object) -> datetime:
-    """Parse a New York RFC3339 timestamp into an unambiguous UTC instant."""
-    if not isinstance(value, str) or not LOCAL_DATETIME.fullmatch(value):
-        raise ValueError("Expected RFC3339 with a numeric UTC offset")
+    """Parse UTC or New York RFC3339 input into an unambiguous UTC instant."""
+    if not isinstance(value, str) or not FACILITY_DATETIME.fullmatch(value):
+        raise ValueError(FACILITY_TIMESTAMP_FORMAT)
     try:
         supplied = datetime.fromisoformat(value)
         instant = _as_utc(supplied)
         local = instant.astimezone(NEW_YORK)
+        if value.endswith(("Z", "+00:00")) or supplied.utcoffset() == local.utcoffset():
+            return instant
     except (ValueError, OverflowError) as exc:
-        raise ValueError("Invalid New York timestamp") from exc
-    if supplied.utcoffset() != local.utcoffset() or supplied.replace(tzinfo=None) != local.replace(tzinfo=None):
-        raise ValueError("The time and offset must match New York local time")
-    return instant
+        raise ValueError(FACILITY_TIMESTAMP_FORMAT) from exc
+    raise ValueError(FACILITY_TIMESTAMP_FORMAT)
 
 
 def utc_text(instant: datetime) -> str:
